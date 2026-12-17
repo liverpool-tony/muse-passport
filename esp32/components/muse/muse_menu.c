@@ -566,10 +566,15 @@ void muse_menu_build(lv_obj_t *parent, int w, int h)
     LV_FONT_DECLARE(passport_font_16);
     LV_FONT_DECLARE(passport_font_16_ja);
     static lv_font_t cjk;
+    static lv_font_t cn;
     /* The Japanese subset carries kana and the kanji of the Japanese UI; the
-     * full GB2312/Big5 font carries the Chinese text. */
-    cjk = muse_locale_lang() == MUSE_LANG_JA ? passport_font_16_ja : passport_font_16;
-    cjk.fallback = &lv_font_montserrat_16;
+     * full GB2312/Big5 font carries the Chinese text and, chained behind the
+     * Japanese subset, most Japanese kanji as well. */
+    bool japanese = muse_locale_lang() == MUSE_LANG_JA;
+    cn = passport_font_16;
+    cn.fallback = &lv_font_montserrat_16;
+    cjk = japanese ? passport_font_16_ja : passport_font_16;
+    cjk.fallback = japanese ? &cn : &lv_font_montserrat_16;
     font = fine = &cjk;
 #endif
     int pad = small ? 2 : 8;

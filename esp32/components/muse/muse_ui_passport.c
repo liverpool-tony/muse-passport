@@ -187,10 +187,16 @@ esp_err_t muse_ui_start(void)
     lv_indev_t *touch = NULL;
     if (!muse_board->display_start(&touch)) return ESP_FAIL;
     if (!muse_board->display_lock(-1)) return ESP_FAIL;
-    /* The CJK bitmap font stays in flash; the writable descriptor adds an
-     * ASCII/symbol fallback without modifying the font's const data. */
-    s_text_font = muse_locale_lang() == MUSE_LANG_JA ? passport_font_16_ja : passport_font_16;
-    s_text_font.fallback = &lv_font_montserrat_16;
+    /* The CJK bitmap font stays in flash; the writable descriptor adds a
+     * fallback chain without modifying the font's const data. Japanese falls
+     * back to the full GB2312/Big5 font, which also carries most Japanese
+     * kanji, so reply text keeps its glyphs instead of placeholders. */
+    static lv_font_t cn_font;
+    bool japanese = muse_locale_lang() == MUSE_LANG_JA;
+    cn_font = passport_font_16;
+    cn_font.fallback = &lv_font_montserrat_16;
+    s_text_font = japanese ? passport_font_16_ja : passport_font_16;
+    s_text_font.fallback = japanese ? &cn_font : &lv_font_montserrat_16;
     lv_obj_t *screen = lv_screen_active();
     lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(screen, lv_color_black(), 0);

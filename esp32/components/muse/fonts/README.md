@@ -30,16 +30,20 @@ to check the generated glyph inventory. Device rendering is a separate check.
 
 ## Passport Japanese font
 
-`passport_font_16_ja.c` covers the Japanese UI: hiragana, katakana, the
-punctuation the labels use and the 113 kanji those labels need, 307 glyphs in
+`passport_font_16_ja.c` covers the Japanese UI and Japanese reply text:
+hiragana, katakana, the punctuation the labels use, the 113 kanji those labels
+need, and the 313 JIS level-1 kanji that the Chinese font lacks. 620 glyphs in
 total (inventory in `passport_font_16_ja_symbols.txt`). It is generated from
 Noto Sans JP Regular under SIL Open Font License 1.1, the same license as the
 Chinese font; see `SOURCE_HAN_LICENSE.txt`.
 Source: https://github.com/notofonts/noto-cjk/tree/main/Sans/SubsetOTF/JP
 
 The menu and the portrait UI pick this font when the device language is
-Japanese and `passport_font_16.c` otherwise. ASCII falls back to the built-in
-Montserrat, as it already does for the Chinese font.
+Japanese and `passport_font_16.c` otherwise. **The Japanese descriptor chains
+to the Chinese font**, which already carries 2,638 of the 2,965 JIS level-1
+kanji, and the Chinese font chains to the built-in Montserrat for ASCII. The
+chain is set on a writable copy of the descriptor in `muse_menu.c` and
+`muse_ui_passport.c`; the generated const data stays untouched.
 
 ```sh
 npx --yes --package lv_font_conv@1.5.3 lv_font_conv \
@@ -50,8 +54,12 @@ npx --yes --package lv_font_conv@1.5.3 lv_font_conv \
   --output passport_font_16_ja.c
 ```
 
-The subset is sized for flash: it adds about 33 KB of glyph bitmaps to the app
-slot. It is not a general Japanese font, so Japanese reply text from Muse still
-shows placeholders for kanji outside the inventory, the same limitation the
-Chinese font has for rare characters. A full JIS level 1 subset would need
-roughly 260 KB and does not fit the remaining slot headroom on this board.
+That chain is why full JIS level-1 coverage costs about 40 KB of glyph bitmaps
+instead of the ~260 KB a standalone subset needs: only characters neither font
+already carries ship here. Text outside the chain — rare names and JIS level 2 —
+still shows placeholders, the same limitation the Chinese font has.
+
+To extend the inventory, append characters to
+`passport_font_16_ja_symbols.txt` and regenerate. `tests/test_locale.py` fails
+when the inventory and the generated font disagree, or when a Japanese label
+uses a glyph the font does not carry.
