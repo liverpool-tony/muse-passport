@@ -39,7 +39,9 @@ skills/folotoy-ai-passport-publisher/
 *.log
 
 # Private planning, notes and community submission materials.
-docs/
+docs/*
+# Except the Japanese install guide, which is meant to be public.
+!docs/install-notes.ja.md
 
 # Development assistant skills are local tools, not release sources.
 skills/
