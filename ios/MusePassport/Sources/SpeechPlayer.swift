@@ -62,7 +62,25 @@ final class SpeechPlayer {
         case .en: return "en-US"
         }
     }
-    var systemVoiceAvailable: Bool { AVSpeechSynthesisVoice(language: systemVoiceLanguage) != nil }
+    /// The best voice the phone has for a language: premium, then enhanced,
+    /// then the compact default iOS ships with.
+    static func installedVoice(_ language: String) -> AVSpeechSynthesisVoice? {
+        AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language.caseInsensitiveCompare(language) == .orderedSame }
+            .max { $0.quality.rawValue < $1.quality.rawValue }
+    }
+    var systemVoiceAvailable: Bool { Self.installedVoice(systemVoiceLanguage) != nil }
+    /// Names what will actually read the reply, so a compact voice is visible.
+    var systemVoiceSummary: String {
+        guard let voice = Self.installedVoice(systemVoiceLanguage) else { return "" }
+        let quality: String
+        switch voice.quality {
+        case .premium: quality = localized("premium", "增强", "プレミアム")
+        case .enhanced: quality = localized("enhanced", "高音质", "高品質")
+        default: quality = localized("compact", "标准", "標準")
+        }
+        return "\(voice.name) · \(quality)"
+    }
     private let synth = AVSpeechSynthesizer()
     private var capture: SpeechCapture?
     private var task: Task<Void, Never>?
@@ -241,9 +259,9 @@ final class SpeechPlayer {
         var languages = [systemVoiceLanguage, "zh-CN", "en-US"]
         if containsKana(text) { languages.insert("ja-JP", at: 0) }
         for language in languages {
-            if let voice = AVSpeechSynthesisVoice(language: language) { return voice }
+            if let voice = Self.installedVoice(language) { return voice }
         }
-        return nil
+        return AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
     }
     private func systemPCM(_ text: String) async throws -> [Int16] {
         try Task.checkCancellation()

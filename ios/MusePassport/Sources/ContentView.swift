@@ -60,6 +60,11 @@ struct ContentView: View {
                     if !companion.speechPlayer.systemVoiceAvailable {
                         Link(localized("How to add a voice", "下载语音的方法", "音声の追加方法"), destination: URL(string: "https://support.apple.com/111798")!)
                     }
+                    if !companion.speechPlayer.systemVoiceSummary.isEmpty {
+                        LabeledContent(localized("Voice", "音色", "音声"), value: companion.speechPlayer.systemVoiceSummary)
+                        Text(localized("Install a higher-quality voice in Settings › Accessibility › Spoken Content › Voices; the best installed one is used automatically.", "在设置 › 辅助功能 › 朗读内容 › 声音中安装更高音质的语音，本应用会自动选用最佳音色。", "設定 › アクセシビリティ › 読み上げコンテンツ › 声 で高品質な音声を追加すると、本アプリは自動的に最良のものを選びます。"))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     Button(companion.speechPlayer.previewing ? localized("Previewing…", "正在试听…", "試聴中…") : localized("Preview the phone voice", "试听本机语音", "端末の音声を試聴")) {
                         companion.speechPlayer.preview(useCloud: false)
                     }.disabled(companion.speechPlayer.previewing || !companion.speechPlayer.systemVoiceAvailable)
