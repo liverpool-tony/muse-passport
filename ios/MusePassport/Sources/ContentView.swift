@@ -60,9 +60,17 @@ struct ContentView: View {
                     if !companion.speechPlayer.systemVoiceAvailable {
                         Link(localized("How to add a voice", "下载语音的方法", "音声の追加方法"), destination: URL(string: "https://support.apple.com/111798")!)
                     }
-                    if !companion.speechPlayer.systemVoiceSummary.isEmpty {
-                        LabeledContent(localized("Voice", "音色", "音声"), value: companion.speechPlayer.systemVoiceSummary)
-                        Text(localized("Install a higher-quality voice in Settings › Accessibility › Spoken Content › Voices; the best installed one is used automatically.", "在设置 › 辅助功能 › 朗读内容 › 声音中安装更高音质的语音，本应用会自动选用最佳音色。", "設定 › アクセシビリティ › 読み上げコンテンツ › 声 で高品質な音声を追加すると、本アプリは自動的に最良のものを選びます。"))
+                    if !companion.speechPlayer.availableSystemVoices.isEmpty {
+                        Picker(localized("Voice", "音色", "音声"), selection: Binding(
+                            get: { companion.speechPlayer.selectedVoiceID },
+                            set: { companion.speechPlayer.selectVoice($0) }
+                        )) {
+                            Text(localized("Best installed", "自动（最佳）", "自動（最良）")).tag(String?.none)
+                            ForEach(companion.speechPlayer.availableSystemVoices, id: \.identifier) { voice in
+                                Text("\(voice.name) · \(SpeechPlayer.qualityName(voice))").tag(String?.some(voice.identifier))
+                            }
+                        }
+                        Text(localized("Siri voices stay private to Siri, so an app cannot synthesise them. Install a premium voice in Settings › Accessibility › Spoken Content › Voices for the best quality.", "Siri 语音仅供 Siri 使用，第三方应用无法合成。在设置 › 辅助功能 › 朗读内容 › 声音中安装增强语音可获得最佳效果。", "Siri の声は Siri 専用で、アプリからは合成できません。設定 › アクセシビリティ › 読み上げコンテンツ › 声 でプレミアム音声を追加すると最も自然になります。"))
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     Button(companion.speechPlayer.previewing ? localized("Previewing…", "正在试听…", "試聴中…") : localized("Preview the phone voice", "试听本机语音", "端末の音声を試聴")) {

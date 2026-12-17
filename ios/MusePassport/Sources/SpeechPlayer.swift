@@ -6,6 +6,9 @@ import Observation
 
 private enum VoiceError: Error { case unavailable, timeout, disconnected, cancelled }
 
+/// Persisted between launches; nil selects the best installed voice.
+private let systemVoiceKey = "speech.systemVoiceID"
+
 /// AVSpeechSynthesizer callbacks may use another thread. Collect only one
 /// bounded sentence; the whole reply never becomes a PCM allocation.
 private final class SpeechCapture: @unchecked Sendable {
@@ -69,17 +72,33 @@ final class SpeechPlayer {
             .filter { $0.language.caseInsensitiveCompare(language) == .orderedSame }
             .max { $0.quality.rawValue < $1.quality.rawValue }
     }
+    static func qualityName(_ voice: AVSpeechSynthesisVoice) -> String {
+        switch voice.quality {
+        case .premium: return localized("premium", "增强", "プレミアム")
+        case .enhanced: return localized("enhanced", "高音质", "高品質")
+        default: return localized("compact", "标准", "標準")
+        }
+    }
+    /// Every voice installed for the UI language, best first. iOS never lists
+    /// Siri voices here: they stay private to Siri and cannot be synthesised
+    /// by third-party apps.
+    var availableSystemVoices: [AVSpeechSynthesisVoice] {
+        AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language.caseInsensitiveCompare(systemVoiceLanguage) == .orderedSame }
+            .sorted { $0.quality.rawValue > $1.quality.rawValue }
+    }
     var systemVoiceAvailable: Bool { Self.installedVoice(systemVoiceLanguage) != nil }
+    /// Nil takes the best installed voice; the picker stores an identifier.
+    var selectedVoiceID: String? = UserDefaults.standard.string(forKey: systemVoiceKey)
+    func selectVoice(_ identifier: String?) {
+        selectedVoiceID = identifier
+        UserDefaults.standard.set(identifier, forKey: systemVoiceKey)
+    }
     /// Names what will actually read the reply, so a compact voice is visible.
     var systemVoiceSummary: String {
-        guard let voice = Self.installedVoice(systemVoiceLanguage) else { return "" }
-        let quality: String
-        switch voice.quality {
-        case .premium: quality = localized("premium", "增强", "プレミアム")
-        case .enhanced: quality = localized("enhanced", "高音质", "高品質")
-        default: quality = localized("compact", "标准", "標準")
-        }
-        return "\(voice.name) · \(quality)"
+        guard let voice = selectedVoiceID.flatMap(AVSpeechSynthesisVoice.init(identifier:))
+                ?? Self.installedVoice(systemVoiceLanguage) else { return "" }
+        return "\(voice.name) · \(Self.qualityName(voice))"
     }
     private let synth = AVSpeechSynthesizer()
     private var capture: SpeechCapture?
@@ -256,9 +275,13 @@ final class SpeechPlayer {
     /// The reply decides when it carries kana; otherwise the UI language does,
     /// then whatever the phone actually has installed.
     private func systemVoice(for text: String) -> AVSpeechSynthesisVoice? {
-        var languages = [systemVoiceLanguage, "zh-CN", "en-US"]
-        if containsKana(text) { languages.insert("ja-JP", at: 0) }
-        for language in languages {
+        let first = containsKana(text) ? "ja-JP" : systemVoiceLanguage
+        // A chosen voice only applies to the language it was chosen for.
+        if let id = selectedVoiceID, let picked = AVSpeechSynthesisVoice(identifier: id),
+           picked.language.caseInsensitiveCompare(first) == .orderedSame {
+            return picked
+        }
+        for language in [first, systemVoiceLanguage, "zh-CN", "en-US"] {
             if let voice = Self.installedVoice(language) { return voice }
         }
         return AVSpeechSynthesisVoice(language: AVSpeechSynthesisVoice.currentLanguageCode())
