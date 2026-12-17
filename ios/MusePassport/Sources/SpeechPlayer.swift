@@ -53,7 +53,16 @@ private final class SpeechCapture: @unchecked Sendable {
 final class SpeechPlayer {
     private(set) var status = ""
     private(set) var previewing = false
-    var systemVoiceAvailable: Bool { AVSpeechSynthesisVoice(language: "zh-CN") != nil }
+    /// The voice used when the text carries no kana: the UI language decides,
+    /// so a Japanese phone is not read by a Chinese model.
+    var systemVoiceLanguage: String {
+        switch BridgeLanguage.preferred {
+        case .ja: return "ja-JP"
+        case .zh: return "zh-CN"
+        case .en: return "en-US"
+        }
+    }
+    var systemVoiceAvailable: Bool { AVSpeechSynthesisVoice(language: systemVoiceLanguage) != nil }
     private let synth = AVSpeechSynthesizer()
     private var capture: SpeechCapture?
     private var task: Task<Void, Never>?
@@ -150,7 +159,9 @@ final class SpeechPlayer {
             noSpeech = sentences.isEmpty
             if !noSpeech {
                 var encoder = try SpeechEncoder()
-                var cloud = SpeechSettings.shared.useCloud
+                // The cloud speakers are Chinese only, so a Japanese reply stays
+                // on the phone's Japanese voice instead of being distorted there.
+                var cloud = SpeechSettings.shared.useCloud && !containsKana(text)
                 var index = 0
                 while index < sentences.count {
                     try check(run)
@@ -219,9 +230,24 @@ final class SpeechPlayer {
         try await cloudPCM(text) { samples = $0 }
         return samples
     }
+    /// Kana never appear in Chinese text, so they pick a Japanese voice
+    /// without guessing from kanji, which both languages share.
+    private func containsKana(_ text: String) -> Bool {
+        text.unicodeScalars.contains { (0x3041...0x30FF).contains($0.value) }
+    }
+    /// The reply decides when it carries kana; otherwise the UI language does,
+    /// then whatever the phone actually has installed.
+    private func systemVoice(for text: String) -> AVSpeechSynthesisVoice? {
+        var languages = [systemVoiceLanguage, "zh-CN", "en-US"]
+        if containsKana(text) { languages.insert("ja-JP", at: 0) }
+        for language in languages {
+            if let voice = AVSpeechSynthesisVoice(language: language) { return voice }
+        }
+        return nil
+    }
     private func systemPCM(_ text: String) async throws -> [Int16] {
         try Task.checkCancellation()
-        guard let voice = AVSpeechSynthesisVoice(language: "zh-CN") else { throw VoiceError.unavailable }
+        guard let voice = systemVoice(for: text) else { throw VoiceError.unavailable }
         let capture = SpeechCapture(); self.capture = capture
         defer { if self.capture === capture { self.capture = nil } }
         let timeout = Task {
@@ -306,7 +332,7 @@ final class SpeechPlayer {
             } catch {
                 if !(error is CancellationError) {
                     status = useCloud ? localized("Cloud preview failed: ", "云端试听失败：", "クラウド試聴に失敗: ") + cloudSpeechFailureDescription(error, language: BridgeLanguage.preferred)
-                        : localized("The phone preview failed. Check the installed voice and the phone's audio settings.", "本机试听失败，请检查中文声包或手机音频设置", "端末の試聴に失敗しました。音声データとスマホの音声設定を確認してください")
+                        : localized("The phone preview failed. Check the installed voice and the phone's audio settings.", "本机试听失败，请检查本机语音包或手机音频设置", "端末の試聴に失敗しました。音声データとスマホの音声設定を確認してください")
                 }
             }
         }

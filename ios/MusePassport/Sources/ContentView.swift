@@ -56,9 +56,9 @@ struct ContentView: View {
                     Text(localized("By default the phone's own TTS reads Muse's text replies aloud on the Passport. That needs no cloud account and never uploads reply text for synthesis.", "默认使用本机 TTS，将 Muse 的文字回复朗读到 Passport，无需云端账号，也不会为语音合成上传回复文字。", "既定では端末の TTS が Muse の返信を Passport で読み上げます。クラウドのアカウントは不要で、音声合成のために返信文を送信しません。"))
                         .font(.subheadline).foregroundStyle(.secondary)
                     LabeledContent(localized("Voice source", "当前朗读来源", "読み上げ元"), value: speechSettings.sourceDescription)
-                    Label(companion.speechPlayer.systemVoiceAvailable ? localized("A local Chinese voice is ready", "本机中文语音可用", "端末の中国語音声を利用できます") : localized("No local Chinese voice found", "未检测到本机中文语音", "端末に中国語音声が見つかりません"), systemImage: "speaker.wave.2")
+                    Label(companion.speechPlayer.systemVoiceAvailable ? localized("The phone's voice for this language is ready", "本机对应语言的语音可用", "この言語に対応する端末の音声を利用できます") : localized("No local voice for this language", "未检测到本机对应语言的语音", "この言語に対応する端末の音声が見つかりません"), systemImage: "speaker.wave.2")
                     if !companion.speechPlayer.systemVoiceAvailable {
-                        Link(localized("How to add a Chinese voice", "下载中文语音的方法", "中国語音声の追加方法"), destination: URL(string: "https://support.apple.com/zh-cn/111798")!)
+                        Link(localized("How to add a voice", "下载语音的方法", "音声の追加方法"), destination: URL(string: "https://support.apple.com/111798")!)
                     }
                     Button(companion.speechPlayer.previewing ? localized("Previewing…", "正在试听…", "試聴中…") : localized("Preview the phone voice", "试听本机语音", "端末の音声を試聴")) {
                         companion.speechPlayer.preview(useCloud: false)
