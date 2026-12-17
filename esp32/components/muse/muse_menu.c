@@ -22,9 +22,11 @@
 
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/task.h"
 
 #include "muse_battery.h"
 #include "muse_ble.h"
@@ -73,6 +75,7 @@ typedef enum {
     ITEM_SLEEP,
     ITEM_PHONE,
     ITEM_WIFI,
+    ITEM_LANGUAGE,
     ITEM_INFO,
     ITEM_BATTERY,
     ITEM_RESET,
@@ -82,52 +85,66 @@ typedef enum {
     ITEM_COUNT,
 } item_t;
 
-static const char *const ITEM_NAMES[ITEM_COUNT] = {
+/* Both languages stay at the call site; the current one is picked when the
+ * menu is built, so switching languages restarts the device. */
+static const label_pair_t ITEM_NAMES[ITEM_COUNT] = {
 #if CONFIG_MUSE_PHONE_BRIDGE
-    [ITEM_VOLUME] = MUSE_UI_TEXT("Volume", "音量"),
-    [ITEM_SPEAKER] = MUSE_UI_TEXT("Speaker", "回复朗读"),
+    [ITEM_VOLUME] = { "Volume", "音量", "音量" },
+    [ITEM_SPEAKER] = { "Speaker", "回复朗读", "返信読み上げ" },
 #else
-    [ITEM_VOLUME] = MUSE_UI_TEXT("Volume", "提示音量"),
-    [ITEM_SPEAKER] = MUSE_UI_TEXT("Speaker", "扬声器"),
+    [ITEM_VOLUME] = { "Volume", "提示音量", "音量" },
+    [ITEM_SPEAKER] = { "Speaker", "扬声器", "スピーカー" },
 #endif
-    [ITEM_BRIGHTNESS] = MUSE_UI_TEXT("Brightness", "屏幕亮度"),
-    [ITEM_FOLLOW] = MUSE_UI_TEXT("Follow speech", "跟随朗读"),
-    [ITEM_MIC] = MUSE_UI_TEXT("Mic gain", "麦克风增益"),
-    [ITEM_SLEEP] = MUSE_UI_TEXT("Auto-sleep", "自动熄屏"),
-    [ITEM_PHONE] = MUSE_UI_TEXT("Phone setup", "蓝牙设置"),
-    [ITEM_WIFI] = "Wi-Fi",
-    [ITEM_INFO] = MUSE_UI_TEXT("Status", "连接状态"),
-    [ITEM_BATTERY] = MUSE_UI_TEXT("Battery", "电池"),
-    [ITEM_RESET] = MUSE_UI_TEXT("Reset pairing", "重置配对"),
-    [ITEM_SLEEP_NOW] = MUSE_UI_TEXT("Screen off", "立即熄屏"),
-    [ITEM_POWER] = MUSE_UI_TEXT("Power off", "关机"),
-    [ITEM_CLOSE] = MUSE_UI_TEXT("Close menu", "关闭设置"),
+    [ITEM_BRIGHTNESS] = { "Brightness", "屏幕亮度", "明るさ" },
+    [ITEM_FOLLOW] = { "Follow speech", "跟随朗读", "読み上げ追従" },
+    [ITEM_MIC] = { "Mic gain", "麦克风增益", "マイク" },
+    [ITEM_SLEEP] = { "Auto-sleep", "自动熄屏", "自動スリープ" },
+    [ITEM_PHONE] = { "Phone setup", "蓝牙设置", "スマホ設定" },
+    [ITEM_WIFI] = { "Wi-Fi", "Wi-Fi", "Wi-Fi" },
+    [ITEM_LANGUAGE] = { "Language", "语言", "言語" },
+    [ITEM_INFO] = { "Status", "连接状态", "状態" },
+    [ITEM_BATTERY] = { "Battery", "电池", "電池" },
+    [ITEM_RESET] = { "Reset pairing", "重置配对", "ペア解除" },
+    [ITEM_SLEEP_NOW] = { "Screen off", "立即熄屏", "画面オフ" },
+    [ITEM_POWER] = { "Power off", "关机", "電源オフ" },
+    [ITEM_CLOSE] = { "Close menu", "关闭设置", "メニューを閉じる" },
 };
 
 /* What the talk button does on each row. */
-static const char *const ITEM_ACTIONS[ITEM_COUNT] = {
-    [ITEM_VOLUME] = MUSE_UI_TEXT("Change", "调整"),
-    [ITEM_SPEAKER] = MUSE_UI_TEXT("Toggle", "切换"),
-    [ITEM_FOLLOW] = MUSE_UI_TEXT("Resume", "恢复"),
-    [ITEM_BRIGHTNESS] = MUSE_UI_TEXT("Change", "调整"),
-    [ITEM_MIC] = MUSE_UI_TEXT("Change", "调整"),
-    [ITEM_SLEEP] = MUSE_UI_TEXT("Change", "调整"),
-    [ITEM_PHONE] = MUSE_UI_TEXT("Toggle", "切换"),
-    [ITEM_WIFI] = MUSE_UI_TEXT("Toggle", "切换"),
-    [ITEM_INFO] = MUSE_UI_TEXT("Open", "查看"),
-    [ITEM_BATTERY] = MUSE_UI_TEXT("Open", "查看"),
-    [ITEM_RESET] = MUSE_UI_TEXT("Select", "确认"),
-    [ITEM_SLEEP_NOW] = MUSE_UI_TEXT("Select", "确认"),
-    [ITEM_POWER] = MUSE_UI_TEXT("Select", "确认"),
-    [ITEM_CLOSE] = MUSE_UI_TEXT("Close", "关闭"),
+static const label_pair_t ITEM_ACTIONS[ITEM_COUNT] = {
+    [ITEM_VOLUME] = { "Change", "调整", "変更" },
+    [ITEM_SPEAKER] = { "Toggle", "切换", "切替" },
+    [ITEM_FOLLOW] = { "Resume", "恢复", "再開" },
+    [ITEM_BRIGHTNESS] = { "Change", "调整", "変更" },
+    [ITEM_MIC] = { "Change", "调整", "変更" },
+    [ITEM_SLEEP] = { "Change", "调整", "変更" },
+    [ITEM_PHONE] = { "Toggle", "切换", "切替" },
+    [ITEM_WIFI] = { "Toggle", "切换", "切替" },
+    [ITEM_LANGUAGE] = { "Change", "切换", "切替" },
+    [ITEM_INFO] = { "Open", "查看", "開く" },
+    [ITEM_BATTERY] = { "Open", "查看", "開く" },
+    [ITEM_RESET] = { "Select", "确认", "選択" },
+    [ITEM_SLEEP_NOW] = { "Select", "确认", "選択" },
+    [ITEM_POWER] = { "Select", "确认", "選択" },
+    [ITEM_CLOSE] = { "Close", "关闭", "オフ" },
 };
+
+static const char *item_name(int item)
+{
+    return muse_locale_text(ITEM_NAMES[item].en, ITEM_NAMES[item].zh, ITEM_NAMES[item].ja);
+}
+
+static const char *item_action(int item)
+{
+    return muse_locale_text(ITEM_ACTIONS[item].en, ITEM_ACTIONS[item].zh, ITEM_ACTIONS[item].ja);
+}
 
 /* Ascending; Select moves to the next one and wraps. */
 static const int VOLUME_STEPS[] = { 10, 25, 40, 55, 70, 85, 100 };
 static const int BRIGHT_STEPS[] = { 10, 25, 50, 75, 100 };
 static const int GAIN_STEPS[] = { 0, 6, 12, 18, 24, 30, 36 };
 static const int SLEEP_STEPS[] = { 0, 30, 60, 120, 300, 600 };
-static const char *const SLEEP_NAMES[] = { MUSE_UI_TEXT("Never", "不熄屏"), MUSE_UI_TEXT("30 s", "30 秒"), MUSE_UI_TEXT("1 min", "1 分钟"), MUSE_UI_TEXT("2 min", "2 分钟"), MUSE_UI_TEXT("5 min", "5 分钟"), MUSE_UI_TEXT("10 min", "10 分钟") };
+static const label_pair_t SLEEP_NAMES[] = { { "Never", "不熄屏", "なし" }, { "30 s", "30 秒", "30秒" }, { "1 min", "1 分钟", "1分" }, { "2 min", "2 分钟", "2分" }, { "5 min", "5 分钟", "5分" }, { "10 min", "10 分钟", "10分" } };
 #define COUNT(a) ((int)(sizeof(a) / sizeof((a)[0])))
 
 typedef enum {
@@ -191,15 +208,15 @@ static const char *sleep_name(int secs)
 {
     for (int i = 0; i < COUNT(SLEEP_STEPS); i++) {
         if (SLEEP_STEPS[i] == secs) {
-            return SLEEP_NAMES[i];
+            return muse_locale_text(SLEEP_NAMES[i].en, SLEEP_NAMES[i].zh, SLEEP_NAMES[i].ja);
         }
     }
-    return MUSE_UI_TEXT("Custom", "自定义");
+    return MUSE_UI_TEXT("Custom", "自定义", "カスタム");
 }
 
 static void value_text(int item, char *buf, size_t n)
 {
-    static const char *const WIFI_VALUES[] = { MUSE_UI_TEXT("Off", "关闭"), MUSE_UI_TEXT("Not set", "未设置"), MUSE_UI_TEXT("Joining", "连接中"), MUSE_UI_TEXT("On", "开启"), MUSE_UI_TEXT("Failed", "连接失败"), MUSE_UI_TEXT("Not found", "未找到") };
+    static const label_pair_t WIFI_VALUES[] = { { "Off", "关闭", "オフ" }, { "Not set", "未设置", "未設定" }, { "Joining", "连接中", "接続中" }, { "On", "开启", "オン" }, { "Failed", "连接失败", "接続失敗" }, { "Not found", "未找到", "未検出" } };
     muse_wifi_status_t w;
     muse_power_t p;
 
@@ -208,14 +225,15 @@ static void value_text(int item, char *buf, size_t n)
         snprintf(buf, n, "%d%%", muse_settings_volume());
         break;
     case ITEM_SPEAKER:
-        strlcpy(buf, muse_settings_speaker_on() ? MUSE_UI_TEXT("On", "开启") : MUSE_UI_TEXT("Off", "关闭"), n);
+        strlcpy(buf, muse_settings_speaker_on() ? MUSE_UI_TEXT("On", "开启", "オン") : MUSE_UI_TEXT("Off", "关闭", "オフ"), n);
         break;
     case ITEM_BRIGHTNESS:
         snprintf(buf, n, "%d%%", muse_settings_brightness());
         break;
     case ITEM_FOLLOW:
-        strlcpy(buf, !muse_link_speech_follow_ready() ? "未就绪"
-                    : muse_passport_reader_following() ? "跟随" : "手动", n);
+        strlcpy(buf, !muse_link_speech_follow_ready() ? MUSE_UI_TEXT("Not ready", "未就绪", "未準備")
+                    : muse_passport_reader_following() ? MUSE_UI_TEXT("Follow", "跟随", "追従")
+                    : MUSE_UI_TEXT("Manual", "手动", "手動"), n);
         break;
     case ITEM_MIC:
         snprintf(buf, n, "%d dB", muse_settings_mic_gain());
@@ -224,11 +242,14 @@ static void value_text(int item, char *buf, size_t n)
         strlcpy(buf, sleep_name(muse_settings_sleep_s()), n);
         break;
     case ITEM_PHONE:
-        strlcpy(buf, muse_settings_ble_on() ? MUSE_UI_TEXT("On", "开启") : MUSE_UI_TEXT("Off", "关闭"), n);
+        strlcpy(buf, muse_settings_ble_on() ? MUSE_UI_TEXT("On", "开启", "オン") : MUSE_UI_TEXT("Off", "关闭", "オフ"), n);
         break;
     case ITEM_WIFI:
         muse_wifi_status(&w);
-        strlcpy(buf, WIFI_VALUES[w.state], n);
+        strlcpy(buf, muse_locale_text(WIFI_VALUES[w.state].en, WIFI_VALUES[w.state].zh, WIFI_VALUES[w.state].ja), n);
+        break;
+    case ITEM_LANGUAGE:
+        strlcpy(buf, MUSE_UI_TEXT("English", "中文", "日本語"), n);
         break;
     case ITEM_BATTERY:
         p = muse_state_power();
@@ -255,16 +276,16 @@ static void status_text(char *buf, size_t n)
     muse_power_t p = muse_state_power();
 
 #if CONFIG_MUSE_PHONE_BRIDGE
-    const char *ble = b.state == MUSE_BLE_CONNECTED ? "已连接" : "未连接";
-    const char *muse = muse_link_req_ready() ? "已连接" : "未连接";
-    snprintf(buf, n, "蓝牙：%s\nMuse：%s\n电量：%d%%\n版本：%s",
+    const char *ble = b.state == MUSE_BLE_CONNECTED ? MUSE_UI_TEXT("connected", "已连接", "接続済み") : MUSE_UI_TEXT("not connected", "未连接", "未接続");
+    const char *muse = muse_link_req_ready() ? MUSE_UI_TEXT("connected", "已连接", "接続済み") : MUSE_UI_TEXT("not connected", "未连接", "未接続");
+    snprintf(buf, n, MUSE_UI_TEXT("Bluetooth: %s\nMuse:      %s\nBattery:   %d%%\nVersion:   %s", "蓝牙：%s\nMuse：%s\n电量：%d%%\n版本：%s", "Bluetooth: %s\\nMuse: %s\\n電池: %d%%\\n版: %s"),
              ble, muse, p.battery_pct, esp_app_get_description()->version);
 #else
     char batt[16] = "USB";
     if (p.battery_pct >= 0) {
         snprintf(batt, sizeof(batt), "%d%%%s", p.battery_pct, p.charging ? " +" : "");
     }
-    const char *phone = b.state == MUSE_BLE_OFF ? MUSE_UI_TEXT("Off", "关闭") : (b.state == MUSE_BLE_CONNECTED ? MUSE_UI_TEXT("Connected", "已连接") : b.name);
+    const char *phone = b.state == MUSE_BLE_OFF ? MUSE_UI_TEXT("Off", "关闭", "オフ") : (b.state == MUSE_BLE_CONNECTED ? MUSE_UI_TEXT("Connected", "已连接", "接続済み") : b.name);
     snprintf(buf, n, "Wi-Fi %s\nIP    %s\nLink  %s\nMuse  %s\nPhone %s\nPower %s\nVer   %s",
              w.state == MUSE_WIFI_CONNECTED ? w.ssid : (w.state == MUSE_WIFI_OFF ? "off" : "offline"),
              w.state == MUSE_WIFI_CONNECTED ? w.ip : "-", muse_link_state_name(muse_link_state()),
@@ -289,7 +310,7 @@ static void battery_text(char *buf, size_t n)
     muse_battery_t b;
     muse_battery_read(&b);
     if (!b.started) {
-        strlcpy(buf, MUSE_UI_TEXT("Unplug USB to\nmeasure how\nlong the\nbattery lasts.", "拔下 USB 后\n可记录电池续航。"), n);
+        strlcpy(buf, MUSE_UI_TEXT("Unplug USB to\nmeasure how\nlong the\nbattery lasts.", "拔下 USB 后\n可记录电池续航。", "USB を抜くと\\n電池の持ちを\\n記録できます。"), n);
         return;
     }
     char t[24], rate[24] = "-", full[24] = "-", wakes[24] = "-", off[24], slept[24], busy[24];
@@ -310,8 +331,8 @@ static void battery_text(char *buf, size_t n)
     pm_text(off, b.screen_off_pm);
     pm_text(slept, b.slept_pm);
     pm_text(busy, b.busy_pm);
-    snprintf(buf, n, MUSE_UI_TEXT("%s %s\nBatt  %d>%d%%\nRate  %s\nFull  %s\nOff   %s\nSleep %s\nWakes %s\nBusy  %s", "%s %s\n电量 %d>%d%%\n耗电 %s\n续航 %s\n熄屏 %s\n休眠 %s\n唤醒 %s\n忙碌 %s"),
-             b.running ? MUSE_UI_TEXT("On batt", "电池供电") : MUSE_UI_TEXT("Last run", "上次记录"), t, b.pct_start, b.pct_now, rate, full, off, slept, wakes, busy);
+    snprintf(buf, n, MUSE_UI_TEXT("%s %s\nBatt  %d>%d%%\nRate  %s\nFull  %s\nOff   %s\nSleep %s\nWakes %s\nBusy  %s", "%s %s\n电量 %d>%d%%\n耗电 %s\n续航 %s\n熄屏 %s\n休眠 %s\n唤醒 %s\n忙碌 %s", "%s %s\\n電池 %d>%d%%\\n消耗 %s\\n持続 %s\\n消灯 %s\\n休止 %s\\n起床 %s\\n稼働 %s"),
+             b.running ? MUSE_UI_TEXT("On batt", "电池供电", "電池駆動") : MUSE_UI_TEXT("Last run", "上次记录", "前回"), t, b.pct_start, b.pct_now, rate, full, off, slept, wakes, busy);
 }
 
 static void refresh(void)
@@ -336,7 +357,7 @@ static void refresh(void)
                 s_first = row - s_visible_rows + 1;
             }
             lv_obj_scroll_to_y(s_list, s_first * s_row_h, LV_ANIM_OFF);
-            set_text(s_hint_select, ITEM_ACTIONS[s_sel]);
+            set_text(s_hint_select, item_action(s_sel));
             s_shown_sel = s_sel;
         }
     } else if (s_view == VIEW_STATUS) {
@@ -365,28 +386,28 @@ static void show(view_t view)
     switch (view) {
     case VIEW_STATUS:
     case VIEW_BATTERY:
-        set_text(s_title, view == VIEW_STATUS ? MUSE_UI_TEXT("STATUS", "连接状态") : MUSE_UI_TEXT("BATTERY", "电池"));
-        set_text(s_hint_down, MUSE_UI_TEXT("Back", "返回"));
-        set_text(s_hint_select, MUSE_UI_TEXT("Back", "返回"));
+        set_text(s_title, view == VIEW_STATUS ? MUSE_UI_TEXT("STATUS", "连接状态", "状態") : MUSE_UI_TEXT("BATTERY", "电池", "電池"));
+        set_text(s_hint_down, MUSE_UI_TEXT("Back", "返回", "戻る"));
+        set_text(s_hint_select, MUSE_UI_TEXT("Back", "返回", "戻る"));
         break;
     case VIEW_POWER: {
         char text[96];
-        snprintf(text, sizeof(text), MUSE_UI_TEXT("Turn Muse off?\n\nPress the %s button to turn it back on.", "确认关机？\n\n按 %s 键重新启动。"),
+        snprintf(text, sizeof(text), MUSE_UI_TEXT("Turn Muse off?\n\nPress the %s button to turn it back on.", "确认关机？\n\n按 %s 键重新启动。", "電源を切りますか？\\n\\n%s ボタンで再起動します。"),
                  muse_board->aux_button);
-        set_text(s_title, MUSE_UI_TEXT("POWER OFF", "关机"));
+        set_text(s_title, MUSE_UI_TEXT("POWER OFF", "关机", "電源オフ"));
         set_text(s_page, text);
-        set_text(s_hint_down, MUSE_UI_TEXT("Cancel", "取消"));
-        set_text(s_hint_select, MUSE_UI_TEXT("Power off", "关机"));
+        set_text(s_hint_down, MUSE_UI_TEXT("Cancel", "取消", "キャンセル"));
+        set_text(s_hint_select, MUSE_UI_TEXT("Power off", "关机", "電源オフ"));
         break;
     }
     case VIEW_RESET:
-        set_text(s_title, MUSE_UI_TEXT("RESET PAIRING", "重置配对"));
-        set_text(s_page, MUSE_UI_TEXT("Forget Wi-Fi and the Muse app pairing, then restart?", "清除网络与 Muse 账号配对并重启？\n\n需要重新添加设备。"));
-        set_text(s_hint_down, MUSE_UI_TEXT("Cancel", "取消"));
-        set_text(s_hint_select, MUSE_UI_TEXT("Reset", "确认重置"));
+        set_text(s_title, MUSE_UI_TEXT("RESET PAIRING", "重置配对", "ペア解除"));
+        set_text(s_page, MUSE_UI_TEXT("Forget Wi-Fi and the Muse app pairing, then restart?", "清除网络与 Muse 账号配对并重启？\n\n需要重新添加设备。", "Wi-Fi と Muse のペア情報を消して再起動しますか？\\n\\n端末の再追加が必要です。"));
+        set_text(s_hint_down, MUSE_UI_TEXT("Cancel", "取消", "キャンセル"));
+        set_text(s_hint_select, MUSE_UI_TEXT("Reset", "确认重置", "解除する"));
         break;
     default:
-        set_text(s_title, MUSE_UI_TEXT("MENU", "设置"));
+        set_text(s_title, MUSE_UI_TEXT("MENU", "设置", "メニュー"));
         set_text(s_hint_down, s_down_text);
         break;
     }
@@ -405,7 +426,7 @@ static void open_menu(void)
 
 static void activate(int item)
 {
-    ESP_LOGI(TAG, "select %s", ITEM_NAMES[item]);
+    ESP_LOGI(TAG, "select %s", item_name(item));
     switch (item) {
     case ITEM_VOLUME:
         muse_settings_set_volume(next_step(VOLUME_STEPS, COUNT(VOLUME_STEPS), muse_settings_volume()));
@@ -433,6 +454,14 @@ static void activate(int item)
     case ITEM_WIFI:
         muse_settings_set_wifi_on(!muse_settings_wifi_on());
         break;
+    case ITEM_LANGUAGE:
+        /* Labels are built at boot, so the new language shows after a restart. */
+        muse_locale_set(muse_locale_next(muse_locale_lang()));
+        muse_menu_close();
+        muse_state_set_caption("%s", MUSE_UI_TEXT("RESTARTING...", "正在重启…", "再起動しています…"));
+        vTaskDelay(pdMS_TO_TICKS(600));
+        esp_restart();
+        return;
     case ITEM_INFO:
         show(VIEW_STATUS);
         return;
@@ -491,7 +520,7 @@ static void handle(muse_menu_key_t key)
             show(VIEW_LIST);
         } else {
             muse_menu_close();
-            muse_state_set_caption(MUSE_UI_TEXT("RESETTING...", "正在重置…"));
+            muse_state_set_caption("%s", MUSE_UI_TEXT("RESETTING...", "正在重置…", "リセットしています…"));
             muse_link_reset_setup();
         }
         break;
@@ -535,8 +564,11 @@ void muse_menu_build(lv_obj_t *parent, int w, int h)
     const lv_font_t *fine = small ? &lv_font_unscii_8 : &lv_font_unscii_16;
 #if CONFIG_MUSE_BOARD_FOLOTOY_PASSPORT
     LV_FONT_DECLARE(passport_font_16);
+    LV_FONT_DECLARE(passport_font_16_ja);
     static lv_font_t cjk;
-    cjk = passport_font_16;
+    /* The Japanese subset carries kana and the kanji of the Japanese UI; the
+     * full GB2312/Big5 font carries the Chinese text. */
+    cjk = muse_locale_lang() == MUSE_LANG_JA ? passport_font_16_ja : passport_font_16;
     cjk.fallback = &lv_font_montserrat_16;
     font = fine = &cjk;
 #endif
@@ -561,7 +593,7 @@ void muse_menu_build(lv_obj_t *parent, int w, int h)
     lv_obj_remove_flag(s_root, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_flag(s_root, LV_OBJ_FLAG_HIDDEN);
 
-    s_title = label(s_root, fine, COLOR_DIM, MUSE_UI_TEXT("MENU", "设置"));
+    s_title = label(s_root, fine, COLOR_DIM, MUSE_UI_TEXT("MENU", "设置", "メニュー"));
     lv_obj_set_style_text_letter_space(s_title, 1, 0);
     lv_obj_align(s_title, LV_ALIGN_TOP_MID, 0, small ? 3 : 12);
 
@@ -593,7 +625,7 @@ void muse_menu_build(lv_obj_t *parent, int w, int h)
         lv_obj_set_style_bg_color(r, lv_color_hex(COLOR_SELECTED), 0);
         lv_obj_remove_flag(r, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
         uint32_t color = i == ITEM_POWER ? COLOR_DANGER : COLOR_TEXT;
-        lv_obj_align(label(r, font, color, ITEM_NAMES[i]), LV_ALIGN_LEFT_MID, 0, 0);
+        lv_obj_align(label(r, font, color, item_name(i)), LV_ALIGN_LEFT_MID, 0, 0);
         s_values[i] = label(r, font, COLOR_ACCENT, "");
         lv_obj_align(s_values[i], LV_ALIGN_RIGHT_MID, 0, 0);
         s_rows[i] = r;
@@ -601,7 +633,7 @@ void muse_menu_build(lv_obj_t *parent, int w, int h)
 
     s_page = label(s_root, fine, COLOR_TEXT, "");
     lv_obj_set_width(s_page, w - 4 * pad - strip);
-    lv_obj_set_style_text_line_space(s_page, MUSE_UI_TEXT(small ? 3 : 8, 2), 0);
+    lv_obj_set_style_text_line_space(s_page, muse_locale_lang() == MUSE_LANG_ZH ? 2 : (small ? 3 : 8), 0);
     lv_label_set_long_mode(s_page, LV_LABEL_LONG_MODE_WRAP);
     lv_obj_set_pos(s_page, 2 * pad, title_h + pad);
     lv_obj_add_flag(s_page, LV_OBJ_FLAG_HIDDEN);
@@ -623,13 +655,13 @@ void muse_menu_build(lv_obj_t *parent, int w, int h)
         lv_obj_set_style_transform_pivot_y(s_hint_down, lv_pct(50), 0);
         lv_obj_align(s_hint_down, LV_ALIGN_CENTER, (w - strip) / 2, aux->y);
     } else {
-        s_down_text = MUSE_UI_TEXT(LV_SYMBOL_DOWN " Down", "下键：下一项");
+        s_down_text = MUSE_UI_TEXT(LV_SYMBOL_DOWN " Down", "下键：下一项", "下キー：次へ");
         align_on_bar(s_hint_down, aux->align, pad);
     }
     s_hint_select = label(s_root, font, COLOR_TEXT, "");
     align_on_bar(s_hint_select, talk->align, pad);
 #if CONFIG_MUSE_BOARD_FOLOTOY_PASSPORT
-    s_down_text = "上下：选择";
+    s_down_text = MUSE_UI_TEXT("Up/Down pick", "上下：选择", "上下：選択");
     set_text(s_hint_down, s_down_text);
     lv_obj_align(s_hint_select, LV_ALIGN_BOTTOM_RIGHT, -20, -12);
     lv_obj_align(s_hint_down, LV_ALIGN_BOTTOM_LEFT, 20, -12);

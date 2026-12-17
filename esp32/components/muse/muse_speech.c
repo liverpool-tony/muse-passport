@@ -2,6 +2,7 @@
 #include "muse_speech_buffer.h"
 #include "muse_passport_reader.h"
 #include "muse_link.h"
+#include "muse_locale.h"
 #include "muse_audio.h"
 #include "muse_settings.h"
 #include "muse_state.h"
@@ -118,7 +119,7 @@ static void play(void *arg) {
     muse_state_set_level(0);
     if (state==5) {
         ESP_LOGW("reply_speech","speech stopped; text remains available");
-        muse_state_set_caption("朗读失败，请阅读文字");
+        muse_state_set_caption("%s", MUSE_UI_TEXT("PLAYBACK FAILED, READ THE TEXT", "朗读失败，请阅读文字", "読み上げに失敗しました。文字を読んでください"));
     }
     atomic_store(&busy,false);
     vTaskDelete(NULL);
@@ -155,7 +156,7 @@ bool muse_speech_request(const char *note,const char *message) {
     if (!ok) {
         atomic_store(&stopped,true);
         if (!task_created) atomic_store(&busy,false);
-        muse_state_set_caption("朗读失败，请阅读文字");
+        muse_state_set_caption("%s", MUSE_UI_TEXT("PLAYBACK FAILED, READ THE TEXT", "朗读失败，请阅读文字", "読み上げに失敗しました。文字を読んでください"));
     }
     return true;
 }

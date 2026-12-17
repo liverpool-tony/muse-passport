@@ -254,7 +254,7 @@ static bool record(bool barge_in, size_t *held, char *why, size_t cap)
     if (!s_rec || (muse_hatch_ready() && !s_held_count)) {
         go_live();
     }
-    muse_state_set_caption(s_live ? MUSE_UI_TEXT("LISTENING...", "正在聆听…") : MUSE_UI_TEXT("RECORDING...", "正在录音…"));
+    muse_state_set_caption("%s", s_live ? MUSE_UI_TEXT("LISTENING...", "正在聆听…", "聞き取り中…") : MUSE_UI_TEXT("RECORDING...", "正在录音…", "録音中…"));
     bool heard = false, ok = true;
     bool gave_up = false;   /* Hatch failed this note: it's kept, and goes later */
     char text[96];
@@ -310,7 +310,7 @@ static bool record(bool barge_in, size_t *held, char *why, size_t cap)
         }
         muse_state_set_progress((float)n / MAX_FRAMES);
         if (!heard && ok && tick) {
-            muse_state_set_caption(MUSE_UI_TEXT("%s %.1fs", "%s %.1f 秒"), s_live ? MUSE_UI_TEXT("LISTENING", "正在聆听") : MUSE_UI_TEXT("RECORDING", "正在录音"), (double)n / MUSE_AUDIO_RATE);
+            muse_state_set_caption(MUSE_UI_TEXT("%s %.1fs", "%s %.1f 秒", "%s %.1f 秒"), s_live ? MUSE_UI_TEXT("LISTENING", "正在聆听", "聞き取り中") : MUSE_UI_TEXT("RECORDING", "正在录音", "録音中"), (double)n / MUSE_AUDIO_RATE);
         }
         /*
          * Capture runs 60-80 ms behind real time and people let go on their
@@ -350,7 +350,7 @@ static void go_idle(const char *caption);
 static bool hatch_reply(bool *delivered)
 {
     muse_state_set_mode(MUSE_MODE_THINKING);
-    muse_state_set_caption(MUSE_UI_TEXT("SENDING VOICE NOTE", "正在发送语音"));   /* until there's a transcript or reply */
+    muse_state_set_caption("%s", MUSE_UI_TEXT("SENDING VOICE NOTE", "正在发送语音", "音声を送信中"));   /* until there's a transcript or reply */
     static int16_t buf[MUSE_AUDIO_CHUNK];
 #if !CONFIG_MUSE_PHONE_BRIDGE
     static const int16_t silence[MUSE_AUDIO_CHUNK];
@@ -456,9 +456,9 @@ static const char *not_ready_reason(void)
     muse_hatch_status_t st;
     muse_hatch_status(&st);
     switch (st.state) {
-    case MUSE_HATCH_NOT_SET: return MUSE_UI_TEXT("SET UP MUSE FIRST", "请先在 Muse App 配对");
-    case MUSE_HATCH_OFFLINE: return MUSE_UI_TEXT("NO WI-FI", "请连接手机网络");
-    default: return MUSE_UI_TEXT("CAN'T REACH MUSE", "暂时无法连接 Muse");
+    case MUSE_HATCH_NOT_SET: return MUSE_UI_TEXT("SET UP MUSE FIRST", "请先在 Muse App 配对", "先に Muse App で設定してください");
+    case MUSE_HATCH_OFFLINE: return MUSE_UI_TEXT("NO WI-FI", "请连接手机网络", "スマホのネットワークに接続してください");
+    default: return MUSE_UI_TEXT("CAN'T REACH MUSE", "暂时无法连接 Muse", "Muse に接続できません");
     }
 }
 
@@ -541,7 +541,7 @@ static void hold_rec(bool tried)
 {
     if (s_held_count >= HELD_MAX) {   /* can_record() leaves room: not expected */
         drop_rec();
-        go_idle(MUSE_UI_TEXT("COULDN'T SAVE THE NOTE", "语音保存失败"));
+        go_idle(MUSE_UI_TEXT("COULDN'T SAVE THE NOTE", "语音保存失败", "音声を保存できません"));
         return;
     }
     if (!s_rec_n) {   /* nothing captured: realloc to 0 would free s_rec and return NULL */
@@ -561,7 +561,7 @@ static void hold_rec(bool tried)
         back_off();
     }
     ESP_LOGI(TAG, "saved a %.1fs note to send later (%d waiting)", (double)s_rec_n / MUSE_AUDIO_RATE, s_held_count);
-    go_idle(tried ? MUSE_UI_TEXT("SAVED, WILL TRY AGAIN", "语音已暂存，稍后重试") : MUSE_UI_TEXT("SAVED, SENDS WHEN ONLINE", "语音已暂存，联网后发送"));
+    go_idle(tried ? MUSE_UI_TEXT("SAVED, WILL TRY AGAIN", "语音已暂存，稍后重试", "音声を保存しました。後で再送します") : MUSE_UI_TEXT("SAVED, SENDS WHEN ONLINE", "语音已暂存，联网后发送", "音声を保存しました。接続時に送信します"));
 }
 
 static void drop_oldest(void)
@@ -653,7 +653,7 @@ static bool send_held(bool quiet)
              h->tries + 1);
     if (!quiet) {
         muse_state_set_mode(MUSE_MODE_THINKING);
-        muse_state_set_caption(MUSE_UI_TEXT("SENDING SAVED NOTE", "正在发送暂存语音"));
+        muse_state_set_caption("%s", MUSE_UI_TEXT("SENDING SAVED NOTE", "正在发送暂存语音", "保存した音声を送信中"));
     }
     muse_hatch_turn_begin();
     size_t sent = 0;
@@ -679,7 +679,7 @@ static bool send_held(bool quiet)
         s_next_send_us = 0;   /* the next one right away */
         s_send_backoff_us = RETRY_MIN_US;
         if (quiet) {
-            muse_state_set_caption(MUSE_UI_TEXT("SAVED NOTE SENT", "语音已发送"));
+            muse_state_set_caption("%s", MUSE_UI_TEXT("SAVED NOTE SENT", "语音已发送", "音声を送信しました"));
         }
         return interrupted;
     } else if (++h->tries >= HELD_TRIES) {
@@ -742,7 +742,7 @@ static bool finish_note(void)
         if (s_live && !fed) {
             /* Hatch is behind (still connecting, say): the rest from the kept note. */
             muse_state_set_mode(MUSE_MODE_THINKING);
-            muse_state_set_caption(MUSE_UI_TEXT("SENDING VOICE NOTE", "正在发送语音"));
+            muse_state_set_caption("%s", MUSE_UI_TEXT("SENDING VOICE NOTE", "正在发送语音", "音声を送信中"));
             fed = feed_rest(s_rec, s_rec_n, &s_sent, false) == FED;
             if (!fed) {
                 muse_hatch_turn_cancel();
@@ -778,11 +778,11 @@ static bool can_record(void)
     muse_hatch_status_t st;
     muse_hatch_status(&st);
     if (st.state == MUSE_HATCH_NOT_SET) {
-        go_idle(MUSE_UI_TEXT("SET UP MUSE FIRST", "请先在 Muse App 配对"));
+        go_idle(MUSE_UI_TEXT("SET UP MUSE FIRST", "请先在 Muse App 配对", "先に Muse App で設定してください"));
         return false;
     }
     if ((!ready || s_held_count) && s_held_count >= HELD_MAX) {
-        go_idle(MUSE_UI_TEXT("NOTES STILL WAITING TO SEND", "还有语音等待发送"));
+        go_idle(MUSE_UI_TEXT("NOTES STILL WAITING TO SEND", "还有语音等待发送", "送信待ちの音声があります"));
         return false;
     }
     if (ready && s_held_count) {
@@ -884,7 +884,7 @@ static void voice_task(void *arg)
             muse_hatch_turn_cancel();
             drop_rec();
             pre_reset();
-            go_idle(MUSE_UI_TEXT("HOLD LONGER TO TALK", "请按住 OK 说话"));
+            go_idle(MUSE_UI_TEXT("HOLD LONGER TO TALK", "请按住 OK 说话", "OK を押したまま話してください"));
             continue;
         }
         if (!ok) {
@@ -907,7 +907,7 @@ esp_err_t muse_voice_start(QueueHandle_t queue)
     s_pre = heap_caps_malloc(PRE_CHUNKS * sizeof(pre_chunk_t), MUSE_BIG_CAPS);
     if (!s_pre || muse_audio_init(muse_settings_volume(), muse_settings_mic_gain()) != ESP_OK) {
         muse_state_set_mode(MUSE_MODE_ERROR);
-        muse_state_set_caption(MUSE_UI_TEXT("AUDIO INIT FAILED", "音频初始化失败"));
+        muse_state_set_caption("%s", MUSE_UI_TEXT("AUDIO INIT FAILED", "音频初始化失败", "音声の初期化に失敗しました"));
         return ESP_FAIL;
     }
     /* Stack in PSRAM if there is any (this task never writes flash) to spare internal RAM for Wi-Fi/BLE. */

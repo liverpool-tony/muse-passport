@@ -128,13 +128,13 @@ final class SpeechPlayer {
         var pendingCloud: Task<[Int16], Error>?
         defer { pendingCloud?.cancel() }
         var background: UIBackgroundTaskIdentifier = .invalid
-        background = UIApplication.shared.beginBackgroundTask(withName: "回复朗读") { [weak self] in
+        background = UIApplication.shared.beginBackgroundTask(withName: localized("Reply speech", "回复朗读", "返信の読み上げ")) { [weak self] in
             Task { @MainActor in
                 if background != .invalid {
                     UIApplication.shared.endBackgroundTask(background); background = .invalid
                 }
                 guard let self, self.run === run else { return }
-                self.stop(); self.status = "后台朗读已停止，请重新打开伴侣 App"
+                self.stop(); self.status = localized("Background speech stopped. Open the companion app again.", "后台朗读已停止，请重新打开伴侣 App", "バックグラウンドの読み上げを停止しました。アプリを開き直してください")
                 _ = await run.send(speechPacket(session: run.id, frame: run.frame, kind: 4))
             }
         }
@@ -188,7 +188,7 @@ final class SpeechPlayer {
                         run.frame = 0; run.limit = 0; run.state = 0
                         try await send(speechPacket(session: run.id, frame: 0, kind: 3), run: run)
                         encoder = try SpeechEncoder(); cloud = false; index = 0
-                        status = "云端未开播，已切换手机内置语音"
+                        status = localized("The cloud never started, so the phone's own voice took over", "云端未开播，已切换手机内置语音", "クラウドが開始前に失敗したため、端末の音声に切り替えました")
                     }
                 }
                 for frame in try encoder.feedLocated([], origin: .max, end: true) { try await packet(frame.opus, run: run, origin: frame.origin) }
@@ -201,14 +201,14 @@ final class SpeechPlayer {
                 guard ContinuousClock.now < deadline else { throw VoiceError.timeout }
                 try await Task.sleep(for: .milliseconds(20))
             }
-            if run.state == 2 { status = noSpeech ? "无可朗读内容，文字仍可阅读" : "朗读完成" }
-            else if run.state == 5 { status = "朗读失败，文字仍可阅读" }
-            else { status = "朗读已停止" }
+            if run.state == 2 { status = noSpeech ? localized("Nothing to read aloud; the text is still readable", "无可朗读内容，文字仍可阅读", "読み上げる内容がありません。文字は読めます") : localized("Finished reading", "朗读完成", "読み上げ完了") }
+            else if run.state == 5 { status = localized("Reading failed; the text is still readable", "朗读失败，文字仍可阅读", "読み上げに失敗しました。文字は読めます") }
+            else { status = localized("Reading stopped", "朗读已停止", "読み上げを停止しました") }
         } catch {
-            if run.state == 2 { status = noSpeech ? "无可朗读内容，文字仍可阅读" : "朗读完成" }
-            else if run.state == 5 { status = "朗读失败，文字仍可阅读" }
-            else if error is CancellationError || run.state == 3 { status = "朗读已停止" }
-            else { status = "朗读失败，文字仍可阅读" }
+            if run.state == 2 { status = noSpeech ? localized("Nothing to read aloud; the text is still readable", "无可朗读内容，文字仍可阅读", "読み上げる内容がありません。文字は読めます") : localized("Finished reading", "朗读完成", "読み上げ完了") }
+            else if run.state == 5 { status = localized("Reading failed; the text is still readable", "朗读失败，文字仍可阅读", "読み上げに失敗しました。文字は読めます") }
+            else if error is CancellationError || run.state == 3 { status = localized("Reading stopped", "朗读已停止", "読み上げを停止しました") }
+            else { status = localized("Reading failed; the text is still readable", "朗读失败，文字仍可阅读", "読み上げに失敗しました。文字は読めます") }
             if self.run === run, ![2,3,5].contains(run.state) {
                 _ = await run.send(speechPacket(session: run.id, frame: run.frame, kind: 4))
             }
@@ -277,7 +277,7 @@ final class SpeechPlayer {
         try await consumeCloudSpeechSentence(next: { try await iterator.next() }, consume: consume)
     }
     func preview(useCloud: Bool) {
-        guard !previewing, run == nil else { status = "请先停止设备朗读"; return }
+        guard !previewing, run == nil else { status = localized("Stop the device playback first", "请先停止设备朗读", "先に端末の読み上げを停止してください"); return }
         previewing = true
         previewTask = Task {
             defer {
@@ -286,7 +286,7 @@ final class SpeechPlayer {
                 try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             }
             do {
-                let phrase = "你好，我是 Muse。这是一段语音试听。"
+                let phrase = localized("Hello, I am Muse. This is a voice preview.", "你好，我是 Muse。这是一段语音试听。", "こんにちは、Muse です。これは音声の試聴です。")
                 var samples: [Int16] = []
                 if useCloud { try await cloudPCM(phrase) { samples += $0 } }
                 else { samples = try await systemPCM(phrase) }
@@ -299,14 +299,14 @@ final class SpeechPlayer {
                 try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
                 try AVAudioSession.sharedInstance().setActive(true)
                 player = try AVAudioPlayer(data: wav); player?.play()
-                status = "正在手机上试听"
+                status = localized("Previewing on the phone", "正在手机上试听", "スマホで試聴中")
                 try await Task.sleep(for: .seconds(player?.duration ?? 0))
                 player = nil; try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-                status = "试听完成"
+                status = localized("Preview finished", "试听完成", "試聴が終わりました")
             } catch {
                 if !(error is CancellationError) {
-                    status = useCloud ? "云端试听失败：" + cloudSpeechFailureDescription(error)
-                        : "本机试听失败，请检查中文声包或手机音频设置"
+                    status = useCloud ? localized("Cloud preview failed: ", "云端试听失败：", "クラウド試聴に失敗: ") + cloudSpeechFailureDescription(error, language: BridgeLanguage.preferred)
+                        : localized("The phone preview failed. Check the installed voice and the phone's audio settings.", "本机试听失败，请检查中文声包或手机音频设置", "端末の試聴に失敗しました。音声データとスマホの音声設定を確認してください")
                 }
             }
         }

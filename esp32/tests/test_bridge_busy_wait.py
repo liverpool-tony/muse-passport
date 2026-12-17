@@ -25,7 +25,7 @@ class BusyWaitTest(unittest.TestCase):
 #define SETTLE_US 6000000LL
 #define CONFIG_MUSE_PHONE_BRIDGE 1
 #define ESP_LOGI(...) ((void)0)
-#define MUSE_UI_TEXT(a,b) (b)
+#define MUSE_UI_TEXT(a,b,c) (b)
 #define MUSE_HATCH_EV_DONE 1
 #define RX_NOTE 0
 #define RX_ROW 1

@@ -13,7 +13,7 @@ class MenuNavigationTest(unittest.TestCase):
         dispatch = source[source.index('static void handle('):source.index('void muse_menu_key(')]
         harness = '''#include <assert.h>
 #include <stdbool.h>
-#define MUSE_UI_TEXT(a,b) (b)
+#define MUSE_UI_TEXT(a,b,c) (b)
 typedef enum {MUSE_MENU_DOWN,MUSE_MENU_SELECT,MUSE_MENU_UP} muse_menu_key_t;
 typedef enum {VIEW_CLOSED,VIEW_LIST,VIEW_STATUS,VIEW_BATTERY,VIEW_POWER,VIEW_RESET} view_t;
 #define ITEM_COUNT 6
@@ -26,7 +26,7 @@ static void open_menu(void){s_view=VIEW_LIST;}
 static void activate(int item){activated=item;}
 static void muse_menu_close(void){s_view=VIEW_CLOSED;closed++;}
 static void muse_input_request_power_off(void){power++;}
-static void muse_state_set_caption(const char *text){(void)text;}
+static void muse_state_set_caption(const char *fmt, ...){(void)fmt;}
 static void muse_link_reset_setup(void){reset++;}
 ''' + dispatch + '''
 int main(void){

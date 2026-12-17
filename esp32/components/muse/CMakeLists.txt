@@ -41,9 +41,11 @@ if(CONFIG_MUSE_ENABLED)
         "muse_keypad.c"
         "muse_lv_mem.c"
         "muse_link.c"
-        "muse_ble.c")
+        "muse_ble.c"
+        "muse_locale.c")
     if(CONFIG_MUSE_BOARD_FOLOTOY_PASSPORT)
-        list(APPEND srcs "muse_ui_passport.c" "passport_avatar.c" "fonts/passport_font_16.c")
+        list(APPEND srcs "muse_ui_passport.c" "passport_avatar.c"
+             "fonts/passport_font_16.c" "fonts/passport_font_16_ja.c")
         list(APPEND embed "passport_avatar.rgb565")
     else()
         list(APPEND srcs "muse_ui.c")

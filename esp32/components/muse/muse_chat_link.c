@@ -556,7 +556,7 @@ static void on_ack(void)
     rx_t *rx = &s_rx[RX_NOTE];
     if (rx->status != 200) {
         ESP_LOGW(TAG, "chat/stream: %d %.120s", rx->status, rx->body);
-        fail(rx->status < 0 ? MUSE_UI_TEXT("LOST CONNECTION TO MUSE", "Muse 连接已断开") : MUSE_UI_TEXT("MUSE DIDN'T TAKE IT", "语音发送失败，请重试"));
+        fail(rx->status < 0 ? MUSE_UI_TEXT("LOST CONNECTION TO MUSE", "Muse 连接已断开", "Muse との接続が切れました") : MUSE_UI_TEXT("MUSE DIDN'T TAKE IT", "语音发送失败，请重试", "音声を送信できません。再試行してください"));
         return;
     }
     cJSON *root = cJSON_Parse(rx->body);
@@ -566,7 +566,7 @@ static void on_ack(void)
     cJSON_Delete(root);
     if (!s_turn.note_id[0]) {
         ESP_LOGW(TAG, "chat/stream ack without a message id: %.120s", rx->body);
-        fail(MUSE_UI_TEXT("MUSE DIDN'T TAKE IT", "语音发送失败，请重试"));
+        fail(MUSE_UI_TEXT("MUSE DIDN'T TAKE IT", "语音发送失败，请重试", "音声を送信できません。再試行してください"));
         return;
     }
     ESP_LOGI(TAG, "note %s sent; ack after %.2fs", s_turn.note_id, (esp_timer_get_time() - s_turn.t_end) / 1e6);
@@ -628,7 +628,7 @@ static void on_page(void)
     if (rx->status != 200) {
         ESP_LOGW(TAG, "chat/history: %d", rx->status);
         if (rx->status < 0) {
-            fail(MUSE_UI_TEXT("LOST CONNECTION TO MUSE", "Muse 连接已断开"));
+            fail(MUSE_UI_TEXT("LOST CONNECTION TO MUSE", "Muse 连接已断开", "Muse との接続が切れました"));
         }
         return;
     }
@@ -683,12 +683,12 @@ static void pump(void)
     }
     if (s_turn.phase != T_REPLY) {
         if (s_turn.phase == T_ACK && now - s_turn.t_end > REPLY_TIMEOUT_US) {
-            fail(MUSE_UI_TEXT("NO REPLY FROM MUSE", "Muse 暂未回复，请重试"));
+            fail(MUSE_UI_TEXT("NO REPLY FROM MUSE", "Muse 暂未回复，请重试", "Muse から返信がありません。再試行してください"));
         }
         return;
     }
     if (!s_stream[RX_ROW] && !muse_speech_busy() && now >= s_turn.t_poll && !poll_row()) {
-        fail(MUSE_UI_TEXT("LOST CONNECTION TO MUSE", "Muse 连接已断开"));
+        fail(MUSE_UI_TEXT("LOST CONNECTION TO MUSE", "Muse 连接已断开", "Muse との接続が切れました"));
         return;
     }
     if (s_turn.replied) {
@@ -706,7 +706,7 @@ static void pump(void)
         }
     } else if (now - s_turn.t_end > REPLY_TIMEOUT_US
                && (!s_turn.agent_busy || now - s_turn.t_end > 180LL * 1000000)) {
-        fail(s_turn.skipped_big ? MUSE_UI_TEXT("REPLY TOO LONG", "回复过长，请查看手机") : MUSE_UI_TEXT("NO REPLY FROM MUSE", "Muse 暂未回复，请重试"));
+        fail(s_turn.skipped_big ? MUSE_UI_TEXT("REPLY TOO LONG", "回复过长，请查看手机", "返信が長すぎます。スマホで確認してください") : MUSE_UI_TEXT("NO REPLY FROM MUSE", "Muse 暂未回复，请重试", "Muse から返信がありません。再試行してください"));
     }
 }
 
@@ -769,7 +769,7 @@ const char *muse_hatch_state_name(muse_hatch_state_t state)
     case MUSE_HATCH_OFFLINE: return "Offline";
     case MUSE_HATCH_UNTESTED: return "Saved";
     case MUSE_HATCH_TESTING: return "Connecting";
-    case MUSE_HATCH_REACHABLE: return MUSE_UI_TEXT("Connected", "已连接");
+    case MUSE_HATCH_REACHABLE: return MUSE_UI_TEXT("Connected", "已连接", "接続済み");
     case MUSE_HATCH_UNREACHABLE: return "Can't connect";
     }
     return "";
@@ -791,19 +791,19 @@ void muse_hatch_turn_begin(void)
     /* The phone constructs the WAV/base64. req_send queues compressed audio
      * without ever waiting for a radio ACK on the microphone task. */
     if (!request(RX_NOTE, "POST", "/chat/stream", true, false)) {
-        fail(MUSE_UI_TEXT("CAN'T REACH MUSE", "暂时无法连接 Muse"));
+        fail(MUSE_UI_TEXT("CAN'T REACH MUSE", "暂时无法连接 Muse", "Muse に接続できません"));
         return;
     }
 #else
     s_turn.stage = malloc(STAGE_BYTES);
     s_turn.chunk = malloc(CHUNK_BYTES + sizeof(MUSE_HATCH_NOTE_TAIL));
     if (!s_turn.stage || !s_turn.chunk) {
-        fail(MUSE_UI_TEXT("OUT OF MEMORY", "内存不足，请重试"));
+        fail(MUSE_UI_TEXT("OUT OF MEMORY", "内存不足，请重试", "メモリが不足しています。再試行してください"));
         return;
     }
     if (!request(RX_NOTE, "POST", "/chat/stream", true, false)
         || !muse_link_req_send(s_stream[RX_NOTE], MUSE_HATCH_NOTE_HEAD, sizeof(MUSE_HATCH_NOTE_HEAD) - 1, false, SEND_WAIT_MS)) {
-        fail(MUSE_UI_TEXT("CAN'T REACH MUSE", "暂时无法连接 Muse"));
+        fail(MUSE_UI_TEXT("CAN'T REACH MUSE", "暂时无法连接 Muse", "Muse に接続できません"));
         return;
     }
     muse_hatch_wav_header(s_turn.stage, MIC_RATE);
@@ -816,7 +816,7 @@ void muse_hatch_turn_audio(const int16_t *pcm, size_t frames)
 {
 #if CONFIG_MUSE_PHONE_BRIDGE
     if (s_turn.phase == T_TALKING && !muse_link_req_send(s_stream[RX_NOTE], pcm, frames * 2, false, 0)) {
-        fail(MUSE_UI_TEXT("AUDIO QUEUE FULL", "语音传输繁忙，请重试"));
+        fail(MUSE_UI_TEXT("AUDIO QUEUE FULL", "语音传输繁忙，请重试", "音声の送信が混み合っています。再試行してください"));
     }
 #else
     const uint8_t *p = (const uint8_t *)pcm;
@@ -828,7 +828,7 @@ void muse_hatch_turn_audio(const int16_t *pcm, size_t frames)
         p += take;
         n -= take;
         if (s_turn.stage_len == STAGE_BYTES && !send_stage(false)) {
-            fail(MUSE_UI_TEXT("CAN'T KEEP UP", "语音传输中断，请重试"));
+            fail(MUSE_UI_TEXT("CAN'T KEEP UP", "语音传输中断，请重试", "音声の送信が中断しました。再試行してください"));
         }
     }
 #endif
@@ -838,7 +838,7 @@ void muse_hatch_turn_end(void)
 {
     if (s_turn.phase != T_TALKING) {
         /* Failed while recording: that error went to the recording caption. */
-        emit(MUSE_HATCH_EV_ERROR, s_turn.error[0] ? s_turn.error : MUSE_UI_TEXT("CAN'T REACH MUSE", "暂时无法连接 Muse"));
+        emit(MUSE_HATCH_EV_ERROR, s_turn.error[0] ? s_turn.error : MUSE_UI_TEXT("CAN'T REACH MUSE", "暂时无法连接 Muse", "Muse に接続できません"));
         return;
     }
 #if CONFIG_MUSE_PHONE_BRIDGE
@@ -847,7 +847,7 @@ void muse_hatch_turn_end(void)
     bool sent = send_stage(true);
 #endif
     if (!sent) {
-        fail(MUSE_UI_TEXT("CAN'T KEEP UP", "语音传输中断，请重试"));
+        fail(MUSE_UI_TEXT("CAN'T KEEP UP", "语音传输中断，请重试", "音声の送信が中断しました。再試行してください"));
         return;
     }
     free(s_turn.stage);
@@ -862,7 +862,7 @@ void muse_hatch_turn_end(void)
      * adds this note's row only after transcribing it, so none is missed.
      */
     if (!poll_row()) {
-        fail(MUSE_UI_TEXT("LOST CONNECTION TO MUSE", "Muse 连接已断开"));
+        fail(MUSE_UI_TEXT("LOST CONNECTION TO MUSE", "Muse 连接已断开", "Muse との接続が切れました"));
     }
 }
 

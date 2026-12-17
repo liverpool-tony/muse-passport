@@ -22,7 +22,7 @@ final class Companion: NSObject {
     static let shared = Companion()
 
     private(set) var accessoryName: String?
-    private(set) var linkStatus = "尚未添加设备"
+    private(set) var linkStatus = localized("No device added yet", "尚未添加设备", "機器はまだ追加されていません")
     /// Present while a Passport is connected and bridged.
     private(set) var bridgeState: BridgeState?
     var bridgeEnabled = UserDefaults.standard.object(forKey: "bridgeEnabled") as? Bool ?? true {
@@ -112,7 +112,7 @@ final class Companion: NSObject {
                 makeCentral()
                 connect()
             } else if accessory == nil {
-                linkStatus = "尚未添加设备"
+                linkStatus = localized("No device added yet", "尚未添加设备", "機器はまだ追加されていません")
             }
         case .accessoryRemoved:
             accessoryName = nil
@@ -120,7 +120,7 @@ final class Companion: NSObject {
             UserDefaults.standard.set(false, forKey: "hasAccessory")
             release()
             peripheral = nil
-            linkStatus = "尚未添加设备"
+            linkStatus = localized("No device added yet", "尚未添加设备", "機器はまだ追加されていません")
         default:
             break
         }
@@ -136,13 +136,13 @@ final class Companion: NSObject {
 
     private func connect() {
         guard bridgeEnabled else {
-            if accessoryName != nil { linkStatus = "桥接已关闭" }
+            if accessoryName != nil { linkStatus = localized("The bridge is off", "桥接已关闭", "ブリッジは切です") }
             return
         }
         guard let central else { return }
         guard central.state == .poweredOn else {
             // With no accessory the system reports Bluetooth as off even when it is on.
-            if central.state == .poweredOff, accessoryName != nil { linkStatus = "请打开手机蓝牙" }
+            if central.state == .poweredOff, accessoryName != nil { linkStatus = localized("Turn on Bluetooth on this phone", "请打开手机蓝牙", "スマホの Bluetooth をオンにしてください") }
             return
         }
         if peripheral == nil, let identifier = session.accessories.first?.bluetoothIdentifier {
@@ -156,7 +156,7 @@ final class Companion: NSObject {
             pump()
         default:
             // Never times out: the system connects whenever the device appears.
-            linkStatus = problem ?? "正在等待 Passport 出现，请保持设备开机"
+            linkStatus = problem ?? localized("Waiting for the Passport; keep it powered on", "正在等待 Passport 出现，请保持设备开机", "Passport を待っています。端末の電源を入れてください")
             if peripheral.state != .connecting { central.connect(peripheral) }
         }
     }
@@ -165,7 +165,7 @@ final class Companion: NSObject {
     private func release() {
         endBridge()
         if let peripheral { central?.cancelPeripheralConnection(peripheral) }
-        if accessoryName != nil, !bridgeEnabled { linkStatus = "桥接已关闭" }
+        if accessoryName != nil, !bridgeEnabled { linkStatus = localized("The bridge is off", "桥接已关闭", "ブリッジは切です") }
     }
 
     private func characteristic(_ uuid: CBUUID, of peripheral: CBPeripheral) -> CBCharacteristic? {
@@ -176,7 +176,7 @@ final class Companion: NSObject {
     /// process finds the subscription still active but has no bridge yet.
     private func greet(_ peripheral: CBPeripheral) {
         guard rx != nil, let tx = characteristic(GATT.tx, of: peripheral) else {
-            linkStatus = "Passport 需要刷入蓝牙桥接固件"
+            linkStatus = localized("The Passport needs the Bluetooth bridge firmware", "Passport 需要刷入蓝牙桥接固件", "Passport には Bluetooth ブリッジのファームが必要です")
             return
         }
         if !tx.isNotifying {
@@ -313,7 +313,7 @@ final class Companion: NSObject {
             }
             incoming?.yield(message)
         } catch {
-            restart("蓝牙数据顺序错误，正在重连…")
+            restart(localized("Bluetooth data arrived out of order. Reconnecting…", "蓝牙数据顺序错误，正在重连…", "Bluetooth のデータ順が不正です。再接続しています…"))
         }
     }
 }
@@ -333,7 +333,7 @@ extension Companion: @preconcurrency CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        linkStatus = "蓝牙已连接，正在准备…"
+        linkStatus = localized("Bluetooth connected, getting ready…", "蓝牙已连接，正在准备…", "Bluetooth 接続済み。準備しています…")
         peripheral.discoverServices([GATT.bridge])
     }
 
@@ -341,7 +341,7 @@ extension Companion: @preconcurrency CBCentralManagerDelegate {
         // An erased device has forgotten this phone. Trying again cannot
         // succeed and would keep everyone else off its only connection.
         if (error as? CBError)?.code == .peerRemovedPairingInformation {
-            problem = "Passport 上的蓝牙配对已失效，请移除设备后重新添加"
+            problem = localized("The Bluetooth pairing on the Passport is no longer valid. Remove the device and add it again.", "Passport 上的蓝牙配对已失效，请移除设备后重新添加", "Passport の Bluetooth ペアリングが無効です。機器を取り除いて追加し直してください")
             linkStatus = problem ?? linkStatus
             return
         }
@@ -363,13 +363,13 @@ extension Companion: @preconcurrency CBPeripheralDelegate {
         // pending writes end before discovering the upgraded declarations.
         problem = nil
         failures = 0
-        linkStatus = "Passport 服务已更新，正在重新连接…"
+        linkStatus = localized("The Passport services changed. Reconnecting…", "Passport 服务已更新，正在重新连接…", "Passport のサービスが更新されました。再接続しています…")
         endBridge()
         central?.cancelPeripheralConnection(peripheral)
     }
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard let service = peripheral.services?.first(where: { $0.uuid == GATT.bridge }) else {
-            linkStatus = "Passport 需要刷入蓝牙桥接固件"
+            linkStatus = localized("The Passport needs the Bluetooth bridge firmware", "Passport 需要刷入蓝牙桥接固件", "Passport には Bluetooth ブリッジのファームが必要です")
             return
         }
         peripheral.discoverCharacteristics([GATT.rx, GATT.tx], for: service)
@@ -381,7 +381,7 @@ extension Companion: @preconcurrency CBPeripheralDelegate {
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic, error: Error?) {
-        if error != nil { return restart("蓝牙认证失败，请重新添加设备") }
+        if error != nil { return restart(localized("Bluetooth authentication failed. Add the device again.", "蓝牙认证失败，请重新添加设备", "Bluetooth の認証に失敗しました。機器を追加し直してください")) }
         greet(peripheral)
     }
 
@@ -390,7 +390,7 @@ extension Companion: @preconcurrency CBPeripheralDelegate {
         inflight = nil
         if error != nil {
             done?.done?.resume(returning: false)
-            return restart("蓝牙发送失败，正在重连…")
+            return restart(localized("A Bluetooth write failed. Reconnecting…", "蓝牙发送失败，正在重连…", "Bluetooth の送信に失敗しました。再接続しています…"))
         }
         done?.done?.resume(returning: true)
         pump()

@@ -1,0 +1,2 @@
+/* The Bluetooth permission alert, in Simplified Chinese. */
+"NSBluetoothAlwaysUsageDescription" = "用于连接你的 Passport，在设备与 Muse 服务之间转发语音和文字。";

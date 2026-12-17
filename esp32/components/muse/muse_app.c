@@ -68,10 +68,11 @@ void muse_app_run(const muse_board_t *board)
     ESP_LOGI(TAG, "board: %s", board->name);
     ESP_ERROR_CHECK(board->init());
     ESP_ERROR_CHECK(muse_settings_init());
+    muse_locale_init();   /* before any UI text is chosen */
     muse_settings_set_listener(on_setting);
     muse_state_init();
     muse_battery_init();
-    muse_state_set_caption(MUSE_UI_TEXT("WAKING UP...", "正在启动…"));
+    muse_state_set_caption("%s", MUSE_UI_TEXT("WAKING UP...", "正在启动…", "起動しています…"));
     ESP_ERROR_CHECK(muse_ui_start());
     ESP_LOGI(TAG, "UI built: free internal %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
 

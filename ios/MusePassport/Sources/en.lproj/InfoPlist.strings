@@ -1,0 +1,2 @@
+/* The Bluetooth permission alert, in English. */
+"NSBluetoothAlwaysUsageDescription" = "Connects to your Passport to carry voice and text between the device and Muse.";

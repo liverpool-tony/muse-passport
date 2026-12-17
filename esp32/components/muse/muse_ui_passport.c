@@ -34,6 +34,7 @@ static bool s_ready;
 static bool s_reader_visible;
 static lv_font_t s_text_font;
 LV_FONT_DECLARE(passport_font_16);
+LV_FONT_DECLARE(passport_font_16_ja);
 
 static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font,
                        int x, int y, int width, int height)
@@ -65,11 +66,17 @@ static void brightness(void)
 
 static const char *passport_link_name(muse_link_state_t link)
 {
-    static const char *const names[] = {
-        "正在启动", "请在 Muse App 配对", "手机已连接", "请确认配对",
-        "请连接手机", "已连接", "连接已断开", "连接失败"
+    /* Short enough for the 155 px status label. */
+    static const label_pair_t names[] = {
+        { "STARTING", "正在启动", "起動中" }, { "PAIR IN MUSE APP", "请在 Muse App 配对", "Muse App で設定" },
+        { "PHONE CONNECTED", "手机已连接", "スマホ接続済み" }, { "CONFIRM PAIRING", "请确认配对", "接続を確認" },
+        { "CONNECT YOUR PHONE", "请连接手机", "スマホを接続" }, { "CONNECTED", "已连接", "接続済み" },
+        { "DISCONNECTED", "连接已断开", "接続が切れました" }, { "CONNECTION FAILED", "连接失败", "接続失敗" },
     };
-    return link >= MUSE_LINK_BOOT && link <= MUSE_LINK_ERROR ? names[link] : "请连接手机";
+    if (link < MUSE_LINK_BOOT || link > MUSE_LINK_ERROR) {
+        link = MUSE_LINK_UNPAIRED;
+    }
+    return muse_locale_text(names[link].en, names[link].zh, names[link].ja);
 }
 
 static void frame(lv_timer_t *timer)
@@ -95,13 +102,13 @@ static void frame(lv_timer_t *timer)
     }
     previous_menu = menu;
 
-    static const char *const modes[MUSE_MODE_COUNT] = {
-        MUSE_UI_TEXT("STARTING", "正在启动"), MUSE_UI_TEXT("READY", "准备就绪"), MUSE_UI_TEXT("LISTENING", "正在聆听"), MUSE_UI_TEXT("WAITING FOR MUSE", "等待 Muse 回复"),
-        MUSE_UI_TEXT("MUSE REPLIED", "Muse 已回复"), MUSE_UI_TEXT("PLEASE TRY AGAIN", "请重试"), MUSE_UI_TEXT("GOODBYE", "再见")
+    static const label_pair_t modes[MUSE_MODE_COUNT] = {
+        { "STARTING", "正在启动", "起動中" }, { "READY", "准备就绪", "準備完了" }, { "LISTENING", "正在聆听", "聞き取り中" }, { "WAITING FOR MUSE", "等待 Muse 回复", "Muse の返事待ち" },
+        { "MUSE REPLIED", "Muse 已回复", "Muse が返信" }, { "PLEASE TRY AGAIN", "请重试", "もう一度" }, { "GOODBYE", "再见", "またね" }
     };
     muse_link_state_t link = muse_link_state();
     const char *status = mode == MUSE_MODE_IDLE && link != MUSE_LINK_ONLINE
-                       ? passport_link_name(link) : modes[mode];
+                       ? passport_link_name(link) : muse_locale_text(modes[mode].en, modes[mode].zh, modes[mode].ja);
     set_text(s_status, status);
     char caption[MUSE_CAPTION_MAX];
     muse_passport_page_t page = {0};
@@ -138,7 +145,7 @@ static void frame(lv_timer_t *timer)
         set_text(s_reply, caption);
     }
     if (!reading && mode == MUSE_MODE_IDLE && !lv_label_get_text(s_reply)[0]) {
-        set_text(s_reply, "按住 OK，和我说话吧");
+        set_text(s_reply, MUSE_UI_TEXT("Hold OK and talk to me", "按住 OK，和我说话吧", "OK を押したまま話しかけてください"));
     }
     muse_power_t power = muse_state_power();
     char battery[16];
@@ -152,26 +159,26 @@ static void frame(lv_timer_t *timer)
     bool pairing = confirm || ble.passkey;
     lv_obj_set_flag(s_pair, LV_OBJ_FLAG_HIDDEN, !pairing);
     if (pairing) {
-        set_text(s_pair_title, confirm ? MUSE_UI_TEXT("Muse app pairing", "Muse 账号配对") : MUSE_UI_TEXT("Pairing code", "蓝牙配对码"));
+        set_text(s_pair_title, confirm ? MUSE_UI_TEXT("Muse app pairing", "Muse 账号配对", "Muse アカウント接続") : MUSE_UI_TEXT("Pairing code", "蓝牙配对码", "ペアリングコード"));
         char detail[96];
-        if (confirm) snprintf(detail, sizeof(detail), MUSE_UI_TEXT("Press OK to confirm", "按 OK 确认配对"));
-        else snprintf(detail, sizeof(detail), MUSE_UI_TEXT("%06u\nEnter on your phone", "%06u\n请在手机输入"), (unsigned)ble.passkey);
+        if (confirm) snprintf(detail, sizeof(detail), "%s", MUSE_UI_TEXT("Press OK to confirm", "按 OK 确认配对", "OK で接続を確認"));
+        else snprintf(detail, sizeof(detail), MUSE_UI_TEXT("%06u\nEnter on your phone", "%06u\n请在手机输入", "%06u\\nスマホで入力"), (unsigned)ble.passkey);
         set_text(s_pair_detail, detail);
     }
     if (reading && !pairing) {
         set_text(s_status, link != MUSE_LINK_ONLINE ? passport_link_name(link)
-                 : muse_speech_started() ? "正在朗读"
-                 : page.assistant ? MUSE_UI_TEXT("MUSE REPLIED", "Muse 已回复") : MUSE_UI_TEXT("YOUR WORDS", "你的话"));
+                 : muse_speech_started() ? MUSE_UI_TEXT("READING ALOUD", "正在朗读", "読み上げ中")
+                 : page.assistant ? MUSE_UI_TEXT("MUSE REPLIED", "Muse 已回复", "Muse が返信") : MUSE_UI_TEXT("YOUR WORDS", "你的话", "あなたの声"));
         char info[96];
         snprintf(info, sizeof(info), "%d/%d · %s", page.role_page, page.role_pages,
                  muse_speech_busy() && muse_link_speech_follow_ready()
-                    && muse_passport_reader_following() ? "跟随" : "手动");
+                    && muse_passport_reader_following() ? MUSE_UI_TEXT("Follow", "跟随", "追従") : MUSE_UI_TEXT("Manual", "手动", "手動"));
         set_text(s_page_info, info);
-        set_text(s_footer, link != MUSE_LINK_ONLINE ? "连接手机后翻页"
-                 : page.truncated ? "完整内容请查看手机" : "上下翻页 · 长按下设置");
+        set_text(s_footer, link != MUSE_LINK_ONLINE ? MUSE_UI_TEXT("Connect phone to page", "连接手机后翻页", "スマホ接続でページ送り")
+                 : page.truncated ? MUSE_UI_TEXT("Full text on phone", "完整内容请查看手机", "全文はスマホで") : MUSE_UI_TEXT("Up/Down page · hold Down", "上下翻页 · 长按下设置", "上下でページ・長押しで設定"));
     } else {
         set_text(s_footer, link == MUSE_LINK_UNPAIRED || link == MUSE_LINK_PAIRING
-                 ? ble.name : "长按下键打开设置");
+                 ? ble.name : MUSE_UI_TEXT("Hold Down for settings", "长按下键打开设置", "長押しで設定"));
     }
 }
 
@@ -182,7 +189,7 @@ esp_err_t muse_ui_start(void)
     if (!muse_board->display_lock(-1)) return ESP_FAIL;
     /* The CJK bitmap font stays in flash; the writable descriptor adds an
      * ASCII/symbol fallback without modifying the font's const data. */
-    s_text_font = passport_font_16;
+    s_text_font = muse_locale_lang() == MUSE_LANG_JA ? passport_font_16_ja : passport_font_16;
     s_text_font.fallback = &lv_font_montserrat_16;
     lv_obj_t *screen = lv_screen_active();
     lv_obj_remove_flag(screen, LV_OBJ_FLAG_SCROLLABLE);

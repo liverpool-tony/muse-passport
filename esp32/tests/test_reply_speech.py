@@ -107,7 +107,8 @@ static int passport_opus_decode(void *d,const uint8_t *p,size_t len,int16_t *out
 static int muse_audio_write(const int16_t *p,unsigned len){written++;return ESP_OK;}
 static unsigned muse_audio_level(const int16_t *p,unsigned len){return 0;}
 static void muse_state_set_level(unsigned level){}
-static void muse_state_set_caption(const char *caption){}
+#define MUSE_UI_TEXT(a,b,c) (b)
+static void muse_state_set_caption(const char *fmt,...){(void)fmt;}
 static int64_t esp_timer_get_time(void){return now+=100000;}
 static void xSemaphoreTake(int lock,int timeout){}
 static void xSemaphoreGive(int lock){}

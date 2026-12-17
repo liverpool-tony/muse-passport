@@ -97,6 +97,8 @@
 			developmentRegion = "zh-Hans";
 			hasScannedForEncodings = 0;
 			knownRegions = (
+				en,
+				ja,
 				"zh-Hans",
 				Base,
 			);

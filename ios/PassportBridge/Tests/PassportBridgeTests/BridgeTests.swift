@@ -12,6 +12,7 @@ private struct Rig {
     let bridge: Bridge
 
     init(firstRetry: Duration = .seconds(60), credentials: Duration = .seconds(5),
+         language: BridgeLanguage = .zh,
          speech: (@Sendable (SpeechCommand) async -> Void)? = nil) {
         var timing = BridgeTiming()
         timing.firstRetry = firstRetry
@@ -19,7 +20,9 @@ private struct Rig {
         timing.sdkSettings = .milliseconds(200)
         timing.tokenCommit = .milliseconds(300)
         let device = device, states = states
-        bridge = Bridge(network: network, userAgent: "MusePassport/test", timing: timing, send: { type, id, body in
+        // The status assertions below read the Chinese text the app shipped before
+        // English became the default, so the rig pins that language.
+        bridge = Bridge(network: network, userAgent: "MusePassport/test", timing: timing, language: language, send: { type, id, body in
             await device.put(BridgeMessage(type: type, id: id, sequence: 0, body: body))
             return true
         }, onState: { state in Task { await states.put(state) } }, speech: speech)

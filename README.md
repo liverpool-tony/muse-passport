@@ -40,7 +40,7 @@ flowchart LR
     A <-->|手机网络| M[Muse 官方服务]
 ```
 
-按住 OK 说话、松开发送；支持正常语速、本轮完整转录、Muse 文字回复和上下翻页。设备界面为中文，字库覆盖 GB2312 简体、标准 Big5 繁体及常用标点。伴侣 App 可设置自己的 SDK token，断线后自动重试；Android 版在连接期间提供常驻通知。
+按住 OK 说话、松开发送；支持正常语速、本轮完整转录、Muse 文字回复和上下翻页。设备界面支持中文、英文和日文：默认中文，长按下键打开设置，把光标移到“语言 / Language / 言語”按 OK 依次切换，设备随后自动重启。中文用 GB2312 简体与标准 Big5 繁体字库，英文只用 ASCII，日文用随固件打包的日文子集字库（平假名、片假名和界面所需的汉字）。日文回复里的生僻汉字与中文生僻字一样可能缺字，字库说明见 [字体说明](esp32/components/muse/fonts/README.md)。伴侣 App 的界面文字跟随手机系统语言：中文显示中文，日文显示日文，其余语言显示英文。伴侣 App 可设置自己的 SDK token，断线后自动重试；Android 版在连接期间提供常驻通知。
 
 ## 硬件和兼容范围
 
@@ -111,12 +111,12 @@ Passport 同时只能被一个 App 连接，官方 Muse App 的设备设置页�
 
 ## 在 iPhone 上使用
 
-iOS 伴侣 App 通过 TestFlight 分发，需要 iOS 26 或更新；固件与 Android 相同，按“下载与刷机”刷入。
+iOS 伴侣 App 通过 TestFlight 分发，需要 iOS 26 或更新；固件与 Android 相同，按“下载与刷机”刷入。iOS App 的界面文字跟随系统语言：中文、日文分别显示中文、日文，其余语言显示英文，下面在中文标签后用括号给出英文对照。
 
 1. 在 iPhone 上安装 Apple 的 TestFlight，打开 [Muse Passport 的测试邀请](https://testflight.apple.com/join/HjTj9qPK)，加入测试并安装伴侣 App。
 2. 打开伴侣 App，点“添加设备”，在系统配件面板里选中 Passport，输入设备屏幕上的六位数字完成配对。
-3. 建议设置 SDK token，原因和创建方法见上一节第 3 步：点“设置 SDK token”，粘贴自己的 `mgst_…` token，点“保存到设备”；设备重启并重连后显示“SDK token 已设置”。伴侣 App 不保存也不回显 token。
-4. 若设备已绑定 Muse 账号，等待“Muse 已连接”即可。全新设备先关闭“桥接”开关，按上一节第 4、5 步在官方 Muse App 里完成账号绑定与 Wi-Fi 初始化，再回到伴侣 App 打开“桥接”。
+3. 建议设置 SDK token，原因和创建方法见上一节第 3 步：点“设置 SDK token”（Set SDK token），粘贴自己的 `mgst_…` token，点“保存到设备”（Save to device）；设备重启并重连后显示“SDK token 已设置”（The SDK token is set）。伴侣 App 不保存也不回显 token。
+4. 若设备已绑定 Muse 账号，等待“Muse 已连接”（Muse is connected）即可。全新设备先关闭“桥接”（Bridge）开关，按上一节第 4、5 步在官方 Muse App 里完成账号绑定与 Wi-Fi 初始化，再回到伴侣 App 打开“桥接”。
 
 桥接默认常开：保持蓝牙和手机网络开启，锁屏、伴侣 App 被系统回收或被手动划掉后仍可对话，设备重新开机后自动恢复，不必再打开它。要在官方 Muse App 里设置设备时，先关闭“桥接”。“移除设备”会同时删除系统蓝牙配对，不影响设备上的账号绑定和 SDK token。下一节的按键操作同样适用；iOS 没有常驻通知，用“桥接”开关代替“断开连接”。
 

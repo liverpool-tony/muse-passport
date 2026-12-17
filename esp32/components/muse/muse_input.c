@@ -95,14 +95,14 @@ static void power_off(void)
     muse_state_set_progress(0);
     muse_state_set_level(0);
     muse_state_set_mode(MUSE_MODE_OFF);
-    muse_state_set_caption(MUSE_UI_TEXT("GOODBYE!", "再见"));
+    muse_state_set_caption("%s", MUSE_UI_TEXT("GOODBYE!", "再见", "またね"));
     vTaskDelay(pdMS_TO_TICKS(GOODBYE_MS));
     esp_err_t err = muse_board->power_off();
     /* Only reached if the board couldn't power off. */
     vTaskDelay(pdMS_TO_TICKS(500));
     ESP_LOGE(TAG, "power-off failed (%s)", esp_err_to_name(err));
     muse_state_set_mode(MUSE_MODE_IDLE);
-    muse_state_set_caption(MUSE_UI_TEXT("COULDN'T POWER OFF", "此设备暂不支持关机"));
+    muse_state_set_caption("%s", MUSE_UI_TEXT("COULDN'T POWER OFF", "此设备暂不支持关机", "この端末は電源オフに対応していません"));
 }
 
 static void set_asleep(bool asleep, const char *why)
@@ -167,7 +167,7 @@ static void aux_button(bool pressed, bool edge)
         if (held == HINT_TICKS) {
             uint32_t v = UINT32_MAX;
             muse_state_caption(saved_caption, sizeof(saved_caption), &v);
-            muse_state_set_caption(MUSE_UI_TEXT("HOLD TO POWER OFF", "继续按住以关机"));
+            muse_state_set_caption("%s", MUSE_UI_TEXT("HOLD TO POWER OFF", "继续按住以关机", "押し続けると電源が切れます"));
             hinted = true;
         } else if (held == LONG_TICKS) {
             swallow = true;
@@ -533,7 +533,7 @@ static void chat_line(char *piece, bool last, bool whole)
         s_chat = heap_caps_malloc(CHAT_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         s_chat_len = 0;
     }
-    const char *err = !whole ? "LINE TOO LONG" : !s_chat ? MUSE_UI_TEXT("OUT OF MEMORY", "内存不足，请重试") : s_chat_len + n >= CHAT_MAX ? "TOO LONG" : NULL;
+    const char *err = !whole ? "LINE TOO LONG" : !s_chat ? MUSE_UI_TEXT("OUT OF MEMORY", "内存不足，请重试", "メモリが不足しています。再試行してください") : s_chat_len + n >= CHAT_MAX ? "TOO LONG" : NULL;
     if (err) {
         free(s_chat);
         s_chat = NULL;

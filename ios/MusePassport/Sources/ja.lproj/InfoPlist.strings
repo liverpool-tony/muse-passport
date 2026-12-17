@@ -1,0 +1,2 @@
+/* The Bluetooth permission alert, in Japanese. */
+"NSBluetoothAlwaysUsageDescription" = "Passport に接続し、デバイスと Muse の間で音声とテキストを中継します。";

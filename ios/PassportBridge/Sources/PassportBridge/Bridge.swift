@@ -2,17 +2,23 @@ import Foundation
 
 /// What the app shows about one Bluetooth connection to a Passport.
 public struct BridgeState: Equatable, Sendable {
-    public var status = "蓝牙已连接，正在获取设备凭据…"
+    /// The language of the text this state carries.
+    public var language: BridgeLanguage
+    public var status: String
     /// The Muse connection is up right now. The device stays ready without it.
     public var museConnected = false
     public var sdkSettingsSupported = false
     public var sdkTokenConfigured = false
     public var sdkSettingsPending = false
-    public var sdkSettingsStatus = "连接 Passport 后可设置 SDK token"
+    public var sdkSettingsStatus: String
     public var speechSupported = false
     public var speechFollowSupported = false
 
-    public init() {}
+    public init(language: BridgeLanguage = .preferred) {
+        self.language = language
+        status = language.text("Connected over Bluetooth, reading the device credentials…", "蓝牙已连接，正在获取设备凭据…", "Bluetooth 接続済み。端末の認証情報を取得しています…")
+        sdkSettingsStatus = language.text("Set the SDK token after connecting the Passport", "连接 Passport 后可设置 SDK token", "Passport を接続すると SDK token を設定できます")
+    }
 }
 
 /// Waits and limits, shortened by tests.
@@ -75,7 +81,7 @@ public actor Bridge {
     private let commands: AsyncStream<BridgeMessage>.Continuation
     private var workers: [Task<Void, Never>] = []
 
-    private var state = BridgeState()
+    private var state: BridgeState
     private var credentials: Credentials?
     /// Lives as long as the Bluetooth connection, across Muse reconnects.
     private var cache = ReplyCache()
@@ -87,7 +93,7 @@ public actor Bridge {
     private var generation = 0
     private var connecting: Task<Void, Error>?
     private var keeper: Task<Void, Never>?
-    private var stage = "Muse 账号信息获取"
+    private var stage: String
     private var permanentFailure: String?
     private var stopped = false
     private var tokenWaiter: CheckedContinuation<Bool, Never>?
@@ -96,7 +102,9 @@ public actor Bridge {
     private var settingsRequest: UInt16 = 0
 
     /// - Parameter send: writes one message to the device; false once Bluetooth is gone.
+    /// - Parameter language: the language of the text this state carries.
     public init(network: any MuseNetwork, userAgent: String, timing: BridgeTiming = BridgeTiming(),
+                language: BridgeLanguage = .preferred,
                 send: @escaping @Sendable (UInt8, UInt16, Data) async -> Bool,
                 onState: @escaping @Sendable (BridgeState) -> Void,
                 speech: (@Sendable (SpeechCommand) async -> Void)? = nil) {
@@ -105,6 +113,8 @@ public actor Bridge {
         self.timing = timing
         self.onState = onState
         self.speech = speech
+        self.state = BridgeState(language: language)
+        self.stage = language.text("Reading your Muse account", "Muse 账号信息获取", "Muse アカウント情報の取得")
         let (outgoing, toDevice) = AsyncStream<(UInt8, UInt16, Data)>.makeStream()
         let (incoming, commands) = AsyncStream<BridgeMessage>.makeStream(bufferingPolicy: .bufferingOldest(512))
         self.toDevice = toDevice
@@ -162,7 +172,7 @@ public actor Bridge {
             if let status = try? SpeechStatus(message.body) { await speech?(.status(status)) }
         case BridgeMessageType.open, BridgeMessageType.data, BridgeMessageType.cancel:
             if case .dropped = commands.yield(message) {
-                update { $0.status = "蓝牙接收队列已满，请重连" }
+                update { $0.status = $0.language.text("The Bluetooth receive queue is full. Reconnect.", "蓝牙接收队列已满，请重连", "Bluetooth の受信キューが満杯です。再接続してください") }
                 respond(message.id, status: -1)
             }
         default: break
@@ -184,12 +194,12 @@ public actor Bridge {
             $0.sdkSettingsSupported = supported
             $0.sdkTokenConfigured = configured
             if !$0.sdkSettingsPending {
-                $0.sdkSettingsStatus = !supported ? "请升级 Passport 固件以设置 SDK token"
-                    : configured ? "SDK token 已设置" : "尚未设置 SDK token"
+                $0.sdkSettingsStatus = !supported ? $0.language.text("Update the Passport firmware to set the SDK token", "请升级 Passport 固件以设置 SDK token", "SDK token を設定するには Passport のファームを更新してください")
+                    : configured ? $0.language.text("The SDK token is set", "SDK token 已设置", "SDK token は設定済みです") : $0.language.text("No SDK token is set", "尚未设置 SDK token", "SDK token は未設定です")
             }
         }
         guard !text("access_token").isEmpty else {
-            update { $0.status = "Passport 尚未在 Muse App 中完成账号绑定" }
+            update { $0.status = $0.language.text("The Passport is not paired in the Muse app yet", "Passport 尚未在 Muse App 中完成账号绑定", "Passport はまだ Muse App で連携されていません") }
             return
         }
         // Ready means this app is reachable, not that Muse is connected yet.
@@ -216,17 +226,17 @@ public actor Bridge {
 
     private func open(_ message: BridgeMessage) async throws {
         guard let info = Self.object(message.body), let path = info["path"] as? String,
-              let verb = info["verb"] as? String else { throw BridgeFailure.transient("请求格式错误") }
+              let verb = info["verb"] as? String else { throw BridgeFailure.transient(state.language.text("Malformed request", "请求格式错误", "要求の形式が不正です")) }
         let base = String(path.prefix { $0 != "?" })
         if base == "/passport/reader" || base == "/chat/history" {
-            guard verb == "GET" else { throw BridgeFailure.transient("本地请求只支持 GET") }
+            guard verb == "GET" else { throw BridgeFailure.transient(state.language.text("Local requests are GET only", "本地请求只支持 GET", "ローカル要求は GET のみです")) }
             // Reading what is already cached needs no Muse connection; new
             // history does, and a turn that lost it fails here rather than hang.
-            if base == "/chat/history", session?.ready != true { throw BridgeFailure.transient("Muse 尚未连接") }
+            if base == "/chat/history", session?.ready != true { throw BridgeFailure.transient(state.language.text("Muse is not connected yet", "Muse 尚未连接", "Muse にまだ接続していません")) }
             respond(message.id, status: 200, try base == "/chat/history" ? cache.page(path) : cache.readerPage(path))
             return
         }
-        guard base == "/chat/stream", let end = info["end"] as? Bool else { throw BridgeFailure.transient("不支持的请求") }
+        guard base == "/chat/stream", let end = info["end"] as? Bool else { throw BridgeFailure.transient(state.language.text("Unsupported request", "不支持的请求", "対応していない要求です")) }
         if !end { unfinished[message.id] = [message] }
         try await ensureSession()
         try start(message)
@@ -236,14 +246,14 @@ public actor Bridge {
     private func start(_ message: BridgeMessage) throws {
         guard let info = Self.object(message.body), let path = info["path"] as? String,
               let verb = info["verb"] as? String, let end = info["end"] as? Bool else {
-            throw BridgeFailure.transient("请求格式错误")
+            throw BridgeFailure.transient(state.language.text("Malformed request", "请求格式错误", "要求の形式が不正です"))
         }
-        guard let session, session.ready else { throw BridgeFailure.transient("Muse 尚未连接") }
+        guard let session, session.ready else { throw BridgeFailure.transient(state.language.text("Muse is not connected yet", "Muse 尚未连接", "Muse にまだ接続していません")) }
         cache.begin()
         session.noteRequest = message.id
-        guard session.streams.count < 4, session.streams[message.id] == nil else { throw BridgeFailure.transient("请求过多") }
+        guard session.streams.count < 4, session.streams[message.id] == nil else { throw BridgeFailure.transient(state.language.text("Too many requests", "请求过多", "要求が多すぎます")) }
         let encoding = info["audio"] as? String ?? ""
-        guard encoding.isEmpty || encoding == "ima-adpcm-16000-v1" else { throw BridgeFailure.transient("不支持的音频格式") }
+        guard encoding.isEmpty || encoding == "ima-adpcm-16000-v1" else { throw BridgeFailure.transient(state.language.text("Unsupported audio format", "不支持的音频格式", "対応していない音声形式です")) }
         let headers = (info["headers"] as? [[Any]] ?? []).compactMap { pair -> NoiseHeader? in
             guard pair.count == 2, ["content-type", "x-request-id", "x-app-id"].contains("\(pair[0])".lowercased()) else { return nil }
             return NoiseHeader("\(pair[0])", "\(pair[1])")
@@ -271,14 +281,14 @@ public actor Bridge {
 
     private func resend(_ id: UInt16) async throws {
         try await ensureSession()
-        guard let messages = unfinished[id] else { throw BridgeFailure.transient("请求已结束") }
+        guard let messages = unfinished[id] else { throw BridgeFailure.transient(state.language.text("The request already ended", "请求已结束", "要求は既に終了しています")) }
         try start(messages[0])
         try messages.dropFirst().forEach(send)
     }
 
     private func send(_ message: BridgeMessage) throws {
         guard let session, let stream = session.streams[message.id], let flag = message.body.first else {
-            throw BridgeFailure.transient("请求已结束")
+            throw BridgeFailure.transient(state.language.text("The request already ended", "请求已结束", "要求は既に終了しています"))
         }
         var body = Data(message.body.dropFirst())
         if session.audio[message.id] != nil { body = try session.audio[message.id]!.feed(body, end: flag != 0) }
@@ -325,13 +335,13 @@ public actor Bridge {
     /// token is never stored or echoed here; the outcome arrives as state.
     public func updateSDKToken(_ token: String?) {
         guard credentials != nil, state.sdkSettingsSupported, !state.sdkSettingsPending else {
-            update { $0.sdkSettingsStatus = "请先连接支持设备设置的 Passport" }
+            update { $0.sdkSettingsStatus = $0.language.text("Connect a Passport that supports device settings first", "请先连接支持设备设置的 Passport", "先に端末設定に対応した Passport を接続してください") }
             return
         }
         var request: [String: Any] = ["action": token == nil ? "clear" : "set"]
         if let token {
             guard token.wholeMatch(of: /mgst_[A-Za-z0-9_-]{1,58}/) != nil else {
-                update { $0.sdkSettingsStatus = "token 应以 mgst_ 开头，最多 63 个字符" }
+                update { $0.sdkSettingsStatus = $0.language.text("A token starts with mgst_ and holds at most 63 characters", "token 应以 mgst_ 开头，最多 63 个字符", "token は mgst_ で始まり、63 文字以内です") }
                 return
             }
             request["token"] = token
@@ -340,7 +350,7 @@ public actor Bridge {
         let id = settingsRequest
         update {
             $0.sdkSettingsPending = true
-            $0.sdkSettingsStatus = "正在保存到 Passport…"
+            $0.sdkSettingsStatus = $0.language.text("Saving to the Passport…", "正在保存到 Passport…", "Passport に保存しています…")
         }
         emit(BridgeMessageType.sdkSettings, id, Self.json(request))
         Task {
@@ -348,7 +358,7 @@ public actor Bridge {
             guard id == settingsRequest, state.sdkSettingsPending else { return }
             update {
                 $0.sdkSettingsPending = false
-                $0.sdkSettingsStatus = "未收到保存确认，请重连后检查设置状态"
+                $0.sdkSettingsStatus = $0.language.text("No confirmation arrived. Reconnect and check the setting.", "未收到保存确认，请重连后检查设置状态", "保存の確認が届きません。再接続して設定状態を確認してください")
             }
         }
     }
@@ -358,11 +368,11 @@ public actor Bridge {
         update {
             $0.sdkSettingsPending = false
             guard reply["ok"] as? Bool == true else {
-                $0.sdkSettingsStatus = "保存失败，请检查 token 格式并重试"
+                $0.sdkSettingsStatus = $0.language.text("Saving failed. Check the token format and try again.", "保存失败，请检查 token 格式并重试", "保存に失敗しました。token の形式を確認して再試行してください")
                 return
             }
             $0.sdkTokenConfigured = reply["configured"] as? Bool == true
-            $0.sdkSettingsStatus = $0.sdkTokenConfigured ? "已保存到 Passport，设备正在重启…" : "已清除，设备正在重启…"
+            $0.sdkSettingsStatus = $0.sdkTokenConfigured ? $0.language.text("Saved to the Passport. The device is restarting…", "已保存到 Passport，设备正在重启…", "Passport に保存しました。端末を再起動しています…") : $0.language.text("Cleared. The device is restarting…", "已清除，设备正在重启…", "削除しました。端末を再起動しています…")
         }
     }
 
@@ -401,12 +411,12 @@ public actor Bridge {
     }
 
     private func connect() async throws {
-        update { $0.status = "正在通过手机连接 Muse…" }
+        update { $0.status = $0.language.text("Connecting to Muse over the phone…", "正在通过手机连接 Muse…", "スマホ経由で Muse に接続しています…") }
         do {
             try await Self.withTimeout(timing.connect) { try await self.establish() }
             update {
                 $0.museConnected = true
-                $0.status = "Muse 已连接，可以按住 Passport 的 OK 键说话"
+                $0.status = $0.language.text("Muse is connected. Hold the Passport's OK button to talk.", "Muse 已连接，可以按住 Passport 的 OK 键说话", "Muse に接続しました。Passport の OK を押したまま話せます")
             }
         } catch {
             if let session { ended(session, error) } else { failed(error) }
@@ -415,22 +425,22 @@ public actor Bridge {
     }
 
     private func establish() async throws {
-        guard let credentials else { throw BridgeFailure.transient("尚未取得设备凭据") }
+        guard let credentials else { throw BridgeFailure.transient(state.language.text("The device credentials have not arrived yet", "尚未取得设备凭据", "端末の認証情報をまだ取得していません")) }
         let vm = try await fetchVM()
-        stage = "Muse WebSocket 连接"
+        stage = state.language.text("The Muse WebSocket connection", "Muse WebSocket 连接", "Muse WebSocket 接続")
         let host = credentials.noiseHost.isEmpty ? "hatch.metaaivm.com" : credentials.noiseHost
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-_.!~*'()")
         guard let id = vm.id.addingPercentEncoding(withAllowedCharacters: allowed),
               let url = URL(string: "wss://\(host)/v1/noise?vm_id=\(id)") else {
-            throw BridgeFailure.transient("Muse 地址无效")
+            throw BridgeFailure.transient(state.language.text("Invalid Muse address", "Muse 地址无效", "Muse のアドレスが不正です"))
         }
         let socket = try await network.openWebSocket(url, headers: ["Authorization": "Bearer \(vm.token)"])
         guard !stopped, session == nil else {
             socket.close()
             throw CancellationError()
         }
-        stage = "Muse 加密握手"
+        stage = state.language.text("The Muse encrypted handshake", "Muse 加密握手", "Muse の暗号化ハンドシェイク")
         var handshake = NoiseXXInitiator()
         do {
             try await socket.send(try handshake.writeMessage1())
@@ -452,7 +462,7 @@ public actor Bridge {
                 do { try await socket.send(frame) } catch { return self.ended(session, error) }
             }
         })
-        stage = "Muse 设备注册"
+        stage = state.language.text("Registering the device with Muse", "Muse 设备注册", "Muse への端末登録")
         let control = try session.transport.startStreamRequest("POST", "/link-control")
         session.controlStream = control.streamID
         control.frames.forEach { session.frames.yield($0) }
@@ -501,21 +511,22 @@ public actor Bridge {
         }
         if decrypted.streamID == session.controlStream {
             guard status >= 0, status < 400 else {
-                throw BridgeFailure.transient(status == 403 ? "Muse 拒绝设备会话" : "Muse 会话已结束")
+                throw BridgeFailure.transient(status == 403 ? state.language.text("Muse refused the device session", "Muse 拒绝设备会话", "Muse が端末セッションを拒否しました") : state.language.text("The Muse session ended", "Muse 会话已结束", "Muse のセッションが終了しました"))
             }
             try control(session, data)
-            if end { throw BridgeFailure.transient("Muse 会话已结束") }
+            if end { throw BridgeFailure.transient(state.language.text("The Muse session ended", "Muse 会话已结束", "Muse のセッションが終了しました")) }
         } else if decrypted.streamID == session.subscriptionStream {
-            guard status >= 0 else { throw BridgeFailure.transient("Muse 重置了回复订阅") }
+            guard status >= 0 else { throw BridgeFailure.transient(state.language.text("Muse reset the reply subscription", "Muse 重置了回复订阅", "Muse が返信購読をリセットしました")) }
             if case .response = decrypted.frame {
                 guard status == 200 else {
-                    let text = "Muse 拒绝回复订阅 (HTTP \(status))"
+                    let text = state.language.text("Muse refused the reply subscription (HTTP \(status))",
+                                            "Muse 拒绝回复订阅 (HTTP \(status))", "Muse が返信購読を拒否しました (HTTP \(status))")
                     throw status == 401 || status == 403 ? BridgeFailure.permanent(text) : BridgeFailure.transient(text)
                 }
                 session.ready = true
             }
             try cache.feed(data)
-            if end { throw BridgeFailure.transient("Muse 回复订阅已结束") }
+            if end { throw BridgeFailure.transient(state.language.text("The Muse reply subscription ended", "Muse 回复订阅已结束", "Muse の返信購読が終了しました")) }
         } else if var forward = session.forwards[decrypted.streamID] {
             forward.received += data.count
             if forward.request == session.noteRequest, status >= 0 {
@@ -525,7 +536,7 @@ public actor Bridge {
                     cache.note(result["message_id"] as? String ?? "", replyTo: result["reply_to_message_id"] as? String ?? "")
                 }
             }
-            guard forward.received <= Self.responseLimit else { throw BridgeFailure.transient("Muse 响应过大") }
+            guard forward.received <= Self.responseLimit else { throw BridgeFailure.transient(state.language.text("The Muse response is too large", "Muse 响应过大", "Muse の応答が大きすぎます")) }
             respond(forward.request, status: status, data, end: end)
             unfinished[forward.request] = nil
             session.forwards[decrypted.streamID] = end ? nil : forward
@@ -541,16 +552,16 @@ public actor Bridge {
         session.controlBuffer += data
         while session.controlBuffer.count >= 4 {
             let length = (0..<4).reduce(0) { $0 | Int(session.controlBuffer[$1]) << (8 * $1) }
-            guard length <= 4 * 1024 * 1024 else { throw BridgeFailure.transient("Muse 控制消息过大") }
+            guard length <= 4 * 1024 * 1024 else { throw BridgeFailure.transient(state.language.text("The Muse control message is too large", "Muse 控制消息过大", "Muse の制御メッセージが大きすぎます")) }
             guard session.controlBuffer.count >= 4 + length else { break }
             let raw = Data(session.controlBuffer[4..<4 + length])
             session.controlBuffer.removeFirst(4 + length)
             guard let message = Self.object(raw) else { continue }
             if message["id"] as? String == session.registerID, message["method"] == nil {
                 if let error = message["error"], !(error is NSNull) {
-                    throw BridgeFailure.transient("Muse 拒绝设备注册，请检查设备的账号绑定")
+                    throw BridgeFailure.transient(state.language.text("Muse refused the device registration. Check the account binding.", "Muse 拒绝设备注册，请检查设备的账号绑定", "Muse が端末登録を拒否しました。端末のアカウント連携を確認してください"))
                 }
-                stage = "Muse 回复订阅"
+                stage = state.language.text("The Muse reply subscription", "Muse 回复订阅", "Muse の返信購読")
                 let request = try session.transport.encryptHTTPRequest("POST", "/chat/subscribe", body: Data("{}".utf8), headers: [
                     NoiseHeader("Content-Type", "application/json"), NoiseHeader("Accept", "application/x-ndjson"),
                     NoiseHeader("x-app-id", "hatch-web"),
@@ -559,7 +570,7 @@ public actor Bridge {
                 cache.resubscribed()
                 request.frames.forEach { session.frames.yield($0) }
             } else if let event = message["event"] as? String, event == "link.unpaired" || event == "node.unpaired" {
-                throw BridgeFailure.permanent("Muse 已移除此设备，请在 Muse App 中重新绑定")
+                throw BridgeFailure.permanent(state.language.text("Muse removed this device. Pair it again in the Muse app.", "Muse 已移除此设备，请在 Muse App 中重新绑定", "Muse がこの端末を削除しました。Muse App で再連携してください"))
             } else if message["method"] as? String == "link.invoke", let id = message["id"], !(id is NSNull) {
                 try sendControl(session, ["method": "link.result", "id": id, "error": [
                     "code": "unsupported", "message": "Remote commands are not supported",
@@ -598,7 +609,8 @@ public actor Bridge {
         }
         update {
             $0.museConnected = false
-            $0.status = "\(stage)失败：\(failureReason(error))；正在重试"
+            $0.status = $0.language.text("\(stage) failed: \(failureReason(error, language: $0.language)) Retrying.",
+                                "\(stage)失败：\(failureReason(error, language: $0.language))；正在重试", "\(stage)で失敗: \(failureReason(error, language: $0.language)) 再試行しています")
         }
         keepConnected(afterDrop: true)
     }
@@ -608,58 +620,60 @@ public actor Bridge {
     private func api(_ method: String, _ path: String, auth: String, body: [String: Any]? = nil) async throws -> (Int, [String: Any]) {
         let root = credentials?.apiURL.isEmpty == false ? credentials!.apiURL : "https://api.muse.ai"
         guard let url = URL(string: String(root.reversed().drop { $0 == "/" }.reversed()) + path), url.scheme == "https" else {
-            throw BridgeFailure.transient("需要加密的 Muse 地址")
+            throw BridgeFailure.transient(state.language.text("The Muse address must use TLS", "需要加密的 Muse 地址", "Muse のアドレスは TLS が必要です"))
         }
         let (status, data) = try await network.http(method, url, headers: [
             "Authorization": auth, "X-API-Version": Self.apiVersion, "User-Agent": userAgent,
         ], body: body.map(Self.json))
         guard let parsed = try? JSONSerialization.jsonObject(with: data) else {
-            if status == 200 { throw BridgeFailure.transient("Muse API 返回了无效的 JSON 响应") }
+            if status == 200 { throw BridgeFailure.transient(state.language.text("The Muse API returned invalid JSON", "Muse API 返回了无效的 JSON 响应", "Muse API が不正な JSON を返しました")) }
             return (status, [:])
         }
-        guard let payload = parsed as? [String: Any] else { throw BridgeFailure.transient("Muse API 返回了无效的响应格式") }
+        guard let payload = parsed as? [String: Any] else { throw BridgeFailure.transient(state.language.text("The Muse API returned an unexpected shape", "Muse API 返回了无效的响应格式", "Muse API の応答形式が不正です")) }
         return (status, payload)
     }
 
     private func fetchVM() async throws -> (id: String, token: String) {
-        guard var credentials else { throw BridgeFailure.transient("尚未取得设备凭据") }
-        stage = "Muse 账号信息获取"
+        guard var credentials else { throw BridgeFailure.transient(state.language.text("The device credentials have not arrived yet", "尚未取得设备凭据", "端末の認証情報をまだ取得していません")) }
+        stage = state.language.text("Reading your Muse account", "Muse 账号信息获取", "Muse アカウント情報の取得")
         var (status, payload) = try await api("GET", "/fetch_vms", auth: "Bearer \(credentials.accessToken)")
         if status == 401 {
             let raw = credentials.refreshToken.split(separator: ":", omittingEmptySubsequences: false).last.map(String.init) ?? ""
-            guard !raw.isEmpty else { throw BridgeFailure.permanent("账号绑定已过期，请在 Muse App 中重新绑定") }
+            guard !raw.isEmpty else { throw BridgeFailure.permanent(state.language.text("The account binding expired. Pair again in the Muse app.", "账号绑定已过期，请在 Muse App 中重新绑定", "アカウント連携の期限が切れました。Muse App で再連携してください")) }
             var body = ["device_id": credentials.deviceID]
             if !credentials.sdkToken.isEmpty { body["sdk_token"] = credentials.sdkToken }
-            stage = "Muse 设备凭据更新"
+            stage = state.language.text("Refreshing the Muse device token", "Muse 设备凭据更新", "Muse 端末トークンの更新")
             let (code, reply) = try await api("POST", "/device_token/refresh", auth: "Bearer hatch_refresh:\(raw)", body: body)
             guard code == 200 else {
                 throw code == 401 || code == 403
-                    ? BridgeFailure.permanent("Muse 凭据更新失败 (HTTP \(code))，请在 Muse App 中检查账号绑定")
-                    : BridgeFailure.transient("Muse 凭据更新 HTTP \(code)")
+                    ? BridgeFailure.permanent(state.language.text("The Muse credential refresh failed (HTTP \(code)). Check the account binding in the Muse app.",
+                                                                    "Muse 凭据更新失败 (HTTP \(code))，请在 Muse App 中检查账号绑定", "Muse の認証情報更新に失敗しました (HTTP \(code))。Muse App でアカウント連携を確認してください"))
+                    : BridgeFailure.transient(state.language.text("The Muse credential refresh returned HTTP \(code)",
+                                                                     "Muse 凭据更新 HTTP \(code)", "Muse の認証情報更新 HTTP \(code)"))
             }
             let tokens = reply["payload"] as? [String: Any] ?? reply
             guard let access = tokens["access_token"] as? String, !access.isEmpty,
                   let refresh = tokens["refresh_token"] as? String, !refresh.isEmpty else {
-                throw BridgeFailure.transient("Muse 凭据响应不完整")
+                throw BridgeFailure.transient(state.language.text("The Muse credential reply was incomplete", "Muse 凭据响应不完整", "Muse の認証情報の応答が不完全です"))
             }
             // The device commits the rotated credentials before they are used.
-            stage = "Passport 凭据保存"
+            stage = state.language.text("Saving credentials on the Passport", "Passport 凭据保存", "Passport への認証情報の保存")
             emit(BridgeMessageType.tokens, 0, Self.json(["access_token": access, "refresh_token": refresh]))
-            guard await tokenCommitted() else { throw BridgeFailure.transient("Passport 无法保存更新后的凭据") }
+            guard await tokenCommitted() else { throw BridgeFailure.transient(state.language.text("The Passport could not save the refreshed credentials", "Passport 无法保存更新后的凭据", "Passport が更新後の認証情報を保存できません")) }
             credentials.accessToken = access
             credentials.refreshToken = refresh
             if self.credentials != nil { self.credentials = credentials }
-            stage = "Muse 账号信息获取"
+            stage = state.language.text("Reading your Muse account", "Muse 账号信息获取", "Muse アカウント情報の取得")
             (status, payload) = try await api("GET", "/fetch_vms", auth: "Bearer \(access)")
         }
         guard status == 200 else { throw BridgeFailure.transient("Muse API HTTP \(status)") }
-        guard let list = payload["vm_list"] as? [Any] else { throw BridgeFailure.transient("Muse API 响应缺少有效的 vm_list") }
+        guard let list = payload["vm_list"] as? [Any] else { throw BridgeFailure.transient(state.language.text("The Muse API reply has no usable vm_list", "Muse API 响应缺少有效的 vm_list", "Muse API の応答に有効な vm_list がありません")) }
         let candidates = list.compactMap { $0 as? [String: Any] }.filter {
             !($0["vm_id"] as? String ?? "").isEmpty && !($0["vm_auth_token"] as? String ?? "").isEmpty
         }
         guard let chosen = candidates.first(where: { $0["vm_id"] as? String == credentials.vmID })
             ?? candidates.first(where: { $0["default"] as? Bool == true }) ?? candidates.first else {
-            throw BridgeFailure.transient("账号没有可用的 Muse VM，请在 Muse App 中检查账号状态")
+            throw BridgeFailure.transient(state.language.text("The account has no usable Muse VM. Check it in the Muse app.", "账号没有可用的 Muse VM，请在 Muse App 中检查账号状态", "アカウントに利用できる Muse VM がありません。Muse App で状態を確認してください"))
         }
         return (chosen["vm_id"] as? String ?? "", chosen["vm_auth_token"] as? String ?? "")
     }
